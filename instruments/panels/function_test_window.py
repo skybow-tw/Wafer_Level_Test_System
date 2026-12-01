@@ -222,7 +222,10 @@ class FunctionTestWindow(InstrumentPanelBase):
             self.check_voltage_button, 1, 0, 1, 6, Qt.AlignmentFlag.AlignLeft
         )
         self._voltage_displays: list[QLCDNumber] = []
-        for row, name in enumerate(("BGR current", "DAC_V1", "DAC_V2", "DAC_V3"), 2):
+        dac_row = QHBoxLayout()
+        dac_row.setContentsMargins(0, 0, 0, 0)
+        dac_row.setSpacing(2)
+        for name in ("BGR current", "DAC_V1", "DAC_V2", "DAC_V3"):
             display = QLCDNumber(analog)
             display.setDigitCount(6)
             display.setFixedWidth(100 if name == "BGR current" else 90)
@@ -233,10 +236,10 @@ class FunctionTestWindow(InstrumentPanelBase):
             unit.setStyleSheet(_TRANSPARENT_LABEL)
             name_label = QLabel(f"{name}:")
             name_label.setStyleSheet(_TRANSPARENT_LABEL)
-            analog_layout.addWidget(name_label, row, 0)
-            analog_layout.addWidget(display, row, 1, Qt.AlignmentFlag.AlignLeft)
-            analog_layout.addWidget(unit, row, 2)
             if name == "BGR current":
+                analog_layout.addWidget(name_label, 2, 0)
+                analog_layout.addWidget(display, 2, 1, Qt.AlignmentFlag.AlignLeft)
+                analog_layout.addWidget(unit, 2, 2)
                 self.bgr_resistance = QSpinBox()
                 self.bgr_resistance.setRange(1, 1_000_000)
                 self.bgr_resistance.setAccessibleName("BGR resistance")
@@ -244,6 +247,16 @@ class FunctionTestWindow(InstrumentPanelBase):
                 ohm_unit = QLabel("Ω")
                 ohm_unit.setStyleSheet(_TRANSPARENT_LABEL)
                 analog_layout.addWidget(ohm_unit, 2, 4)
+            else:
+                dac_row.addWidget(name_label)
+                dac_row.addWidget(display)
+                dac_row.addWidget(unit)
+                if name != "DAC_V3":
+                    separator = QLabel(",")
+                    separator.setStyleSheet(_TRANSPARENT_LABEL)
+                    dac_row.addWidget(separator)
+        dac_row.addStretch()
+        analog_layout.addLayout(dac_row, 3, 0, 1, 6)
         sections.addWidget(analog, alignment=Qt.AlignmentFlag.AlignLeft)
         sections.addStretch()
         self.setCentralWidget(root)
