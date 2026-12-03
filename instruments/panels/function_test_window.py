@@ -270,7 +270,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         dac_row = QHBoxLayout()
         dac_row.setContentsMargins(0, 0, 0, 0)
         dac_row.setSpacing(2)
-        for name in ("DAC_V1", "DAC_V2", "DAC_V3"):
+        for name in ("VH", "VREF", "VL"):
             display = self._make_voltage_display(90, analog)
             self._dac_voltage_displays.append(display)
             unit = QLabel("V")
@@ -280,7 +280,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             dac_row.addWidget(name_label)
             dac_row.addWidget(display)
             dac_row.addWidget(unit)
-            if name != "DAC_V3":
+            if name != "VL":
                 separator = QLabel(",")
                 separator.setStyleSheet(_TRANSPARENT_LABEL)
                 dac_row.addWidget(separator)

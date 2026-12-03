@@ -181,7 +181,14 @@ class BgrMeasurementTest(unittest.TestCase):
         )
         dac_first = next(
             label for label in self.window.findChildren(QLabel)
-            if label.text() == "DAC_V1:"
+            if label.text() == "VH:"
+        )
+        self.assertEqual(
+            [
+                label.text() for label in self.window.findChildren(QLabel)
+                if label.text() in {"VH:", "VREF:", "VL:"}
+            ],
+            ["VH:", "VREF:", "VL:"],
         )
         y = lambda widget: widget.mapTo(self.window, widget.rect().topLeft()).y()
         self.assertLess(y(bgr_last), y(self.window.check_dac_button))
