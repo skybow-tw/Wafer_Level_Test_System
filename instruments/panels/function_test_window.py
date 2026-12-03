@@ -39,7 +39,6 @@ _CLOCK_REPLY = re.compile(
     rb"(PCLK_Check|V_SYNC_Check|H_SYNC_Check),\s*(PASS|FAIL),\s*([0-9]+(?:\.[0-9]+)?)\s*Hz"
 )
 _TRANSPARENT_LABEL = "background-color: transparent;"
-_ENABLE_OUTPUT_CHECK = "En_V_Out"
 _BGR_TARGETS = ("0.5", "1", "2", "4")
 _REGISTER_READS = {
     "Read_Digital": ("Reg_Dig",),
@@ -51,7 +50,8 @@ class FunctionTestWindow(InstrumentPanelBase):
     _read_finished = Signal(str, str, str, str)
     _register_received = Signal(str, str, str, str, bool)
     _bgr_voltage_received = Signal(int, float)
-    _voltages_finished = Signal(object, str)
+    _bgr_finished = Signal(str)
+    _dac_finished = Signal(object, str)
     _standalone_finished = Signal(str, str, str, str)
 
     def __init__(
@@ -81,8 +81,10 @@ class FunctionTestWindow(InstrumentPanelBase):
             check: None for check in _REGISTER_READS
         }
         self._automated_measurement = False
+        self._analog_reading = False
         self._bgr_voltage_received.connect(self._apply_bgr_voltage)
-        self._voltages_finished.connect(self._apply_voltages)
+        self._bgr_finished.connect(self._apply_bgr_finished)
+        self._dac_finished.connect(self._apply_dac_result)
         root = QWidget(self)
         layout = QHBoxLayout(root)
         layout.setContentsMargins(16, 16, 16, 16)
@@ -122,7 +124,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             lambda: self._start_sequence(self.register_sequence_button, tuple(_REGISTER_READS))
         )
         self.analog_sequence_button.clicked.connect(
-            lambda: self._start_sequence(self.analog_sequence_button, (_ENABLE_OUTPUT_CHECK,))
+            lambda: self._start_sequence(self.analog_sequence_button, ())
         )
         self.exit_button = QPushButton("Exit")
         self.exit_button.setProperty("btnRole", "close")
@@ -204,25 +206,13 @@ class FunctionTestWindow(InstrumentPanelBase):
         analog = QGroupBox("Analog_Output Test")
         analog_layout = QGridLayout(analog)
         analog_layout.setColumnStretch(5, 1)
-        output_row = QHBoxLayout()
-        self.enable_output_button = self._make_command_button(
-            "Enable Output", f"PI5, {_ENABLE_OUTPUT_CHECK}\n"
+        self.check_bgr_button = QPushButton("Check BGR Current")
+        self.check_bgr_button.setFixedSize(
+            max(130, self.check_bgr_button.sizeHint().width()), 30
         )
-        output_row.addWidget(self.enable_output_button)
-        self.output_lamp = QLabel()
-        self.output_lamp.setFixedSize(24, 24)
-        self._set_indicator(self.output_lamp, None)
-        output_row.addWidget(self.output_lamp)
-        output_status = QLabel("ON")
-        output_status.setStyleSheet(f"{_TRANSPARENT_LABEL} font-size: 9pt;")
-        output_row.addWidget(output_status)
-        self.check_voltage_button = QPushButton("Check Voltage")
-        self.check_voltage_button.setFixedSize(130, 30)
-        self.check_voltage_button.clicked.connect(self._check_voltage)
-        output_row.addStretch()
-        analog_layout.addLayout(output_row, 0, 0, 1, 6)
+        self.check_bgr_button.clicked.connect(self._check_bgr_current)
         analog_layout.addWidget(
-            self.check_voltage_button, 1, 0, 1, 6, Qt.AlignmentFlag.AlignLeft
+            self.check_bgr_button, 0, 0, 1, 6, Qt.AlignmentFlag.AlignLeft
         )
         self._bgr_voltage_displays: list[QLCDNumber] = []
         self._bgr_current_displays: list[QLCDNumber] = []
@@ -232,7 +222,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             analog.fontMetrics().horizontalAdvance(f"BGR_{target}uA:")
             for target in _BGR_TARGETS
         ) + 4
-        for row, target in enumerate(_BGR_TARGETS, 2):
+        for row, target in enumerate(_BGR_TARGETS, 1):
             bgr_row = QHBoxLayout()
             bgr_row.setContentsMargins(0, 0, 0, 0)
             bgr_row.setSpacing(3)
@@ -259,7 +249,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             resistance.setFixedWidth(65)
             resistance.setAccessibleName(f"BGR_{target}uA resistance")
             self._bgr_resistance_combos.append(resistance)
-            bgr_index = row - 2
+            bgr_index = row - 1
             resistance.currentIndexChanged.connect(
                 lambda _index, index=bgr_index: self._update_bgr_current(index)
             )
@@ -270,6 +260,12 @@ class FunctionTestWindow(InstrumentPanelBase):
             bgr_row.addStretch()
             analog_layout.addLayout(bgr_row, row, 0, 1, 6)
 
+        self.check_dac_button = QPushButton("Check DAC")
+        self.check_dac_button.setFixedSize(130, 30)
+        self.check_dac_button.clicked.connect(self._check_dac)
+        analog_layout.addWidget(
+            self.check_dac_button, 5, 0, 1, 6, Qt.AlignmentFlag.AlignLeft
+        )
         self._dac_voltage_displays: list[QLCDNumber] = []
         dac_row = QHBoxLayout()
         dac_row.setContentsMargins(0, 0, 0, 0)
@@ -339,7 +335,8 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._standalone_starting = True
         client = BmtTcpClient()
         self._tcp_client = client
-        self.check_voltage_button.setEnabled(False)
+        self.check_bgr_button.setEnabled(False)
+        self.check_dac_button.setEnabled(False)
         self._standalone_status = QLabel("連線中…")
         self._standalone_status.setStyleSheet(_TRANSPARENT_LABEL)
         self._standalone_status.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
@@ -379,7 +376,6 @@ class FunctionTestWindow(InstrumentPanelBase):
             self.close()
             return
         self._standalone_daq_device = device or None
-        self.check_voltage_button.setEnabled(True)
         self._update_command_buttons()
         if not server:
             self._standalone_status.setText("連線失敗")
@@ -414,20 +410,34 @@ class FunctionTestWindow(InstrumentPanelBase):
             f"background: {color}; border: 2px solid #666; border-radius: 12px;"
         )
 
-    def _check_voltage(self) -> None:
-        if self._active_sequence not in (None, self.analog_sequence_button):
-            return
-        self.check_voltage_button.setEnabled(False)
-        for button in (*self._command_buttons, *self._sequence_buttons, self.exit_button):
-            button.setEnabled(False)
-        self._bgr_voltages = [None] * 4
-        for display in (
-            *self._bgr_current_displays,
-            *self._bgr_voltage_displays,
-            *self._dac_voltage_displays,
+    def _begin_analog_check(self) -> bool:
+        if self._analog_reading or self._active_sequence not in (None, self.analog_sequence_button):
+            return False
+        self._analog_reading = True
+        for button in (
+            *self._command_buttons,
+            *self._sequence_buttons,
+            self.check_bgr_button,
+            self.check_dac_button,
+            self.exit_button,
         ):
+            button.setEnabled(False)
+        return True
+
+    def _check_bgr_current(self) -> None:
+        if not self._begin_analog_check():
+            return
+        self._bgr_voltages = [None] * 4
+        for display in (*self._bgr_current_displays, *self._bgr_voltage_displays):
             display.display("--")
-        Thread(target=self._read_voltages, daemon=True).start()
+        Thread(target=self._read_bgr_currents, daemon=True).start()
+
+    def _check_dac(self) -> None:
+        if not self._begin_analog_check():
+            return
+        for display in self._dac_voltage_displays:
+            display.display("--")
+        Thread(target=self._read_dac_voltages, daemon=True).start()
 
     def _update_bgr_current(self, index: int) -> None:
         voltage = self._bgr_voltages[index]
@@ -437,7 +447,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             return
         self._bgr_current_displays[index].display(f"{voltage * 1_000_000 / resistance:.3f}")
 
-    def _read_voltages(self) -> None:
+    def _read_bgr_currents(self) -> None:
         try:
             client = self._tcp_client
             if client is None or not client.is_connected:
@@ -446,7 +456,6 @@ class FunctionTestWindow(InstrumentPanelBase):
                 self._standalone_daq_device if self._standalone
                 else self._roic_settings.get_daq_device()
             )
-            dac_voltages = []
             self._reply_buffer = b""
             for index, target in enumerate(_BGR_TARGETS):
                 client.send(f"PI5, SetBGR_{target}uA\n")
@@ -455,11 +464,24 @@ class FunctionTestWindow(InstrumentPanelBase):
                 if len(values) != 4:
                     raise RuntimeError("Expected four voltage readings from NI DAQ.")
                 self._bgr_voltage_received.emit(index, values[0])
-                dac_voltages = values[1:]
         except Exception as exc:
-            self._voltages_finished.emit([], str(exc))
+            self._bgr_finished.emit(str(exc))
         else:
-            self._voltages_finished.emit(dac_voltages, "")
+            self._bgr_finished.emit("")
+
+    def _read_dac_voltages(self) -> None:
+        try:
+            device = (
+                self._standalone_daq_device if self._standalone
+                else self._roic_settings.get_daq_device()
+            )
+            values = read_roic_voltages(device)
+            if len(values) != 4:
+                raise RuntimeError("Expected four voltage readings from NI DAQ.")
+        except Exception as exc:
+            self._dac_finished.emit([], str(exc))
+        else:
+            self._dac_finished.emit(values[1:], "")
 
     def _wait_for_bgr_ack(self, client: BmtTcpClient) -> None:
         deadline = monotonic() + 5
@@ -484,23 +506,39 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._bgr_voltage_displays[index].display(f"{value:.3f}")
         self._update_bgr_current(index)
 
-    @Slot(object, str)
-    def _apply_voltages(self, values: list[float], error: str) -> None:
-        self.check_voltage_button.setEnabled(True)
+    @Slot(str)
+    def _apply_bgr_finished(self, error: str) -> None:
+        self._analog_reading = False
+        if not error and self._active_sequence is self.analog_sequence_button:
+            self._check_dac()
+            return
         if self._active_sequence is self.analog_sequence_button:
-            self._finish_sequence("Check Voltage", error)
+            self._finish_sequence("Check BGR Current", error)
         else:
             self._update_command_buttons()
         if error:
-            QMessageBox.warning(self, "Analog test failed", error)
+            QMessageBox.warning(self, "BGR current check failed", error)
+
+    @Slot(object, str)
+    def _apply_dac_result(self, values: list[float], error: str) -> None:
+        self._analog_reading = False
+        if self._active_sequence is self.analog_sequence_button:
+            self._finish_sequence("Check DAC", error)
+        else:
+            self._update_command_buttons()
+        if error:
+            QMessageBox.warning(self, "DAC check failed", error)
             return
         for display, value in zip(self._dac_voltage_displays, values):
             display.display(f"{value:.3f}")
 
     def _update_command_buttons(self) -> None:
+        if self._analog_reading:
+            return
         connected = self._tcp_client is not None and self._tcp_client.is_connected
         clock_enabled = connected and bool(self._tcp_client.roic_clock_frequency)
-        self.check_voltage_button.setEnabled(connected)
+        self.check_bgr_button.setEnabled(connected)
+        self.check_dac_button.setEnabled(connected)
         self.start_button.setEnabled(clock_enabled)
         self.clock_sequence_button.setEnabled(clock_enabled)
         self.register_sequence_button.setEnabled(connected)
@@ -520,7 +558,8 @@ class FunctionTestWindow(InstrumentPanelBase):
             return
         self._active_sequence = button
         if button is self.analog_sequence_button:
-            self.check_voltage_button.setEnabled(False)
+            self._check_bgr_current()
+            return
         for check in _REGISTER_READS:
             if check in checks:
                 self._register_passed[check] = None
@@ -537,8 +576,6 @@ class FunctionTestWindow(InstrumentPanelBase):
         button = self._active_sequence
         self._active_sequence = None
         self._pending_checks.clear()
-        if button is self.analog_sequence_button:
-            self.check_voltage_button.setEnabled(True)
         if button is not None:
             button.setToolTip(f"Stopped at {check}: {error}" if error else "Sequence complete.")
         self._update_command_buttons()
@@ -562,12 +599,13 @@ class FunctionTestWindow(InstrumentPanelBase):
             QMessageBox.warning(self, "TCP connection", "Server is not connected.")
             return
         check = command.partition(",")[2].strip()
-        if check in self._clock_rows or check in _REGISTER_READS or check == _ENABLE_OUTPUT_CHECK:
+        if check in self._clock_rows or check in _REGISTER_READS:
             for button in self._command_buttons:
                 button.setEnabled(False)
             for button in self._sequence_buttons:
                 button.setEnabled(False)
-            self.check_voltage_button.setEnabled(False)
+            self.check_bgr_button.setEnabled(False)
+            self.check_dac_button.setEnabled(False)
             self.exit_button.setEnabled(False)
             if check in _REGISTER_READS:
                 self._register_tables[check].setRowCount(0)
@@ -575,9 +613,6 @@ class FunctionTestWindow(InstrumentPanelBase):
                 self._register_passed[check] = None
                 self._set_indicator(self._register_indicators[check][0], None)
                 self._register_read_buttons[check].setToolTip("Reading register map...")
-            elif check == _ENABLE_OUTPUT_CHECK:
-                self._set_indicator(self.output_lamp, None)
-                self.enable_output_button.setToolTip("Waiting for Analog_On...")
             else:
                 _, lamp, label = self._clock_rows[check]
                 self._set_indicator(lamp, None)
@@ -601,9 +636,6 @@ class FunctionTestWindow(InstrumentPanelBase):
             while (remaining := deadline - monotonic()) > 0:
                 while b"\n" in self._reply_buffer:
                     line, _, self._reply_buffer = self._reply_buffer.partition(b"\n")
-                    if check == _ENABLE_OUTPUT_CHECK and line.strip() == b"Analog_On":
-                        self._read_finished.emit(check, "", "", "")
-                        return
                     if register_prefixes is not None:
                         if line.strip() == b"Reg_Tx_OK":
                             self._read_finished.emit(check, "", "", "")
@@ -673,17 +705,10 @@ class FunctionTestWindow(InstrumentPanelBase):
             )
             result = "Register check failed" if self._register_has_failure else "Register map complete"
             self._register_read_buttons[check].setToolTip(error or result)
-        elif check == _ENABLE_OUTPUT_CHECK:
-            self._set_indicator(self.output_lamp, not error)
-            self.enable_output_button.setToolTip(error or "Server confirmed analog output is on")
         if self._active_sequence is not None:
             connected = self._tcp_client is not None and self._tcp_client.is_connected
             if not error and connected and self._pending_checks:
                 self._run_next_sequence_step()
-                return
-            if not error and connected and self._active_sequence is self.analog_sequence_button:
-                self._active_sequence.setToolTip("In progress: Check Voltage")
-                self._check_voltage()
                 return
             self._finish_sequence(check, error or ("" if connected else "Server disconnected"))
             return

@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QWidget
 
 from instruments.panels.function_test_window import FunctionTestWindow
 
@@ -66,7 +66,7 @@ class BgrMeasurementTest(unittest.TestCase):
 
         self.client.send = record_send
         with patch("instruments.panels.function_test_window.read_roic_voltages", read_daq):
-            self.window._read_voltages()
+            self.window._read_bgr_currents()
 
         self.assertEqual(
             events,
@@ -81,10 +81,7 @@ class BgrMeasurementTest(unittest.TestCase):
             [display.value() for display in self.window._bgr_current_displays],
             [0.499, 0.999, 1.989, 4.001],
         )
-        self.assertEqual(
-            [display.value() for display in self.window._dac_voltage_displays],
-            [2.2, 1.47, 0.8],
-        )
+        self.assertEqual([display.value() for display in self.window._dac_voltage_displays], [0] * 3)
         combos = self.window._bgr_resistance_combos
         self.assertEqual([combo.currentText() for combo in combos], ["10K"] * 4)
         self.assertEqual(
@@ -100,7 +97,7 @@ class BgrMeasurementTest(unittest.TestCase):
             patch("instruments.panels.function_test_window.read_roic_voltages") as read_daq,
             patch("instruments.panels.function_test_window.QMessageBox.warning") as warning,
         ):
-            self.window._read_voltages()
+            self.window._read_bgr_currents()
         self.assertEqual(self.client.sent, ["PI5, SetBGR_0.5uA\n"])
         read_daq.assert_not_called()
         warning.assert_called_once()
@@ -109,6 +106,88 @@ class BgrMeasurementTest(unittest.TestCase):
         self.client.replies = deque([b"BGR_SET_", b"OK\n"])
         self.window._wait_for_bgr_ack(self.client)
         self.assertEqual(len(self.client.replies), 0)
+
+    def test_dac_check_reads_only_dac_channels(self) -> None:
+        with patch(
+            "instruments.panels.function_test_window.read_roic_voltages",
+            return_value=[0.005, 2.2, 1.47, 0.8],
+        ) as read_daq:
+            self.window._read_dac_voltages()
+        read_daq.assert_called_once()
+        self.assertEqual(self.client.sent, [])
+        self.assertEqual(
+            [display.value() for display in self.window._dac_voltage_displays],
+            [2.2, 1.47, 0.8],
+        )
+
+    def test_analog_test_runs_bgr_then_dac_without_enable_output(self) -> None:
+        events: list[str] = []
+        original_send = self.client.send
+
+        def record_send(command: str) -> None:
+            events.append(command.strip())
+            original_send(command)
+
+        readings = iter(
+            [
+                [0.005, 2.2, 1.47, 0.8],
+                [0.01, 2.2, 1.47, 0.8],
+                [0.02, 2.2, 1.47, 0.8],
+                [0.04, 2.2, 1.47, 0.8],
+                [0.04, 2.2, 1.47, 0.8],
+            ]
+        )
+
+        def read_daq(_device: str | None) -> list[float]:
+            events.append("DAQ")
+            return next(readings)
+
+        class ImmediateThread:
+            def __init__(self, target, daemon: bool) -> None:
+                del daemon
+                self.target = target
+
+            def start(self) -> None:
+                self.target()
+
+        self.client.send = record_send
+        with (
+            patch("instruments.panels.function_test_window.read_roic_voltages", read_daq),
+            patch("instruments.panels.function_test_window.Thread", ImmediateThread),
+        ):
+            self.window.analog_sequence_button.click()
+        self.assertEqual(
+            events,
+            [
+                "PI5, SetBGR_0.5uA", "DAQ",
+                "PI5, SetBGR_1uA", "DAQ",
+                "PI5, SetBGR_2uA", "DAQ",
+                "PI5, SetBGR_4uA", "DAQ",
+                "DAQ",
+            ],
+        )
+        self.assertIsNone(self.window._active_sequence)
+        self.assertEqual(
+            [display.value() for display in self.window._dac_voltage_displays],
+            [2.2, 1.47, 0.8],
+        )
+
+    def test_dac_button_is_below_four_bgr_rows(self) -> None:
+        self.window.show()
+        self.app.processEvents()
+        bgr_last = next(
+            label for label in self.window.findChildren(QLabel)
+            if label.text() == "BGR_4uA:"
+        )
+        dac_first = next(
+            label for label in self.window.findChildren(QLabel)
+            if label.text() == "DAC_V1:"
+        )
+        y = lambda widget: widget.mapTo(self.window, widget.rect().topLeft()).y()
+        self.assertLess(y(bgr_last), y(self.window.check_dac_button))
+        self.assertLess(y(self.window.check_dac_button), y(dac_first))
+        self.assertEqual(self.window.check_bgr_button.text(), "Check BGR Current")
+        self.assertFalse(hasattr(self.window, "enable_output_button"))
 
 
 if __name__ == "__main__":
