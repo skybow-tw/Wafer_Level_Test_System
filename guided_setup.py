@@ -1075,8 +1075,6 @@ class GuidedSetupWindow(QMainWindow):
         was_blocked = self.roic_clock_combo.blockSignals(True)
         self.roic_clock_combo.setCurrentText(self._asic_tcp_settings.get_clock_frequency())
         self.roic_clock_combo.blockSignals(was_blocked)
-        self.roic_daq_combo.setCurrentIndex(-1)
-        self._scan_roic_daq_devices()
         self._update_asic_tcp_panel()
         self._update_prev_button()
 
@@ -1158,6 +1156,8 @@ class GuidedSetupWindow(QMainWindow):
         self._selected_instrument = (
             InstrumentType.FUNCTION_TEST_SPI_DAC if checked else None
         )
+        if checked:
+            self._scan_roic_daq_devices()
         self._update_asic_tcp_panel()
 
     def _on_asic_tcp_connect_clicked(self) -> None:
