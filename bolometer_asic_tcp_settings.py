@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 SETTINGS_FILE_NAME = "bolometer_asic_tcp_settings.json"
 DEFAULT_IP = "192.168.50.186"
 DEFAULT_PORT = 5000
-ROIC_CLOCK_OPTIONS = ("1MHz", "5MHz", "10MHz")
+ROIC_CLOCK_OPTIONS = ("1MHz", "5MHz", "8MHz", "10MHz")
 
 
 @dataclass(frozen=True)
