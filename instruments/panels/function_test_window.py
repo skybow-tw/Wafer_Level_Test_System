@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import csv
+import logging
 from collections import deque
 from datetime import datetime
 from pathlib import Path
 import re
-from threading import Thread
+from threading import Event, Thread
 from time import monotonic
 
-from PySide6.QtCore import Qt, Signal, Slot
+from PySide6.QtCore import Qt, Signal, Slot, QTimer
 from PySide6.QtGui import QColor, QFontMetrics
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -40,6 +41,8 @@ _CLOCK_REPLY = re.compile(
 )
 _TRANSPARENT_LABEL = "background-color: transparent;"
 _BGR_TARGETS = ("0.5", "1", "2", "4")
+_STANDALONE_TIMEOUT_MS = 11_000
+logger = logging.getLogger(__name__)
 _REGISTER_READS = {
     "Read_Digital": ("Reg_Dig",),
     "Read_Analog": ("Reg_Dig", "Reg_Ana"),
@@ -65,7 +68,10 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._roic_settings = BolometerAsicTcpSettingsStore(work_dir)
         self._standalone = False
         self._standalone_starting = False
-        self._standalone_close_requested = False
+        self._standalone_cancelled = Event()
+        self._standalone_timer = QTimer(self)
+        self._standalone_timer.setSingleShot(True)
+        self._standalone_timer.timeout.connect(self._on_standalone_timeout)
         self._standalone_daq_device: str | None = None
         self._standalone_finished.connect(self._apply_standalone_result)
         self._reply_buffer = b""
@@ -343,42 +349,58 @@ class FunctionTestWindow(InstrumentPanelBase):
         self.statusBar().addWidget(self._standalone_status, 1)
         content_height = self.centralWidget().layout().minimumSize().height()
         self.setFixedHeight(max(self.height(), content_height + self.statusBar().sizeHint().height()))
+        self._standalone_timer.start(_STANDALONE_TIMEOUT_MS)
         Thread(target=self._configure_standalone, args=(client,), daemon=True).start()
 
     def _configure_standalone(self, client: BmtTcpClient) -> None:
-        endpoint = self._roic_settings.get_endpoint()
+        server = device = frequency = error = ""
         try:
+            endpoint = self._roic_settings.get_endpoint()
             client.connect(endpoint.ip, endpoint.port)
-        except (OSError, RuntimeError, ValueError):
-            self._standalone_finished.emit("", "", "", "")
-            return
-
-        connected_at = datetime.now().astimezone()
-        server = f"{endpoint.ip}:{endpoint.port}｜連線時間 {connected_at:%Y-%m-%d %H:%M:%S}"
-        if self._standalone_close_requested:
-            self._standalone_finished.emit(server, "", "", "")
-            return
-        device = self._roic_settings.get_daq_device() or ""
-        frequency = self._roic_settings.get_clock_frequency()
-        try:
-            client.generate_roic_clock(frequency)
+            if not self._standalone_cancelled.is_set():
+                connected_at = datetime.now().astimezone()
+                server = f"{endpoint.ip}:{endpoint.port}｜連線時間 {connected_at:%Y-%m-%d %H:%M:%S}"
+                device = self._roic_settings.get_daq_device() or ""
+                frequency = self._roic_settings.get_clock_frequency()
+                if not self._standalone_cancelled.is_set():
+                    client.generate_roic_clock(frequency)
         except (OSError, RuntimeError, ValueError) as exc:
-            self._standalone_finished.emit(server, device, frequency, str(exc) or "Timeout")
-        else:
-            self._standalone_finished.emit(server, device, frequency, "")
+            error = str(exc) or type(exc).__name__
+            logger.warning("ROIC startup failed: %s", error)
+        except Exception as exc:
+            error = str(exc) or type(exc).__name__
+            logger.warning("ROIC startup failed: %s", error, exc_info=True)
+        finally:
+            if self._standalone_cancelled.is_set():
+                client.disconnect_roic()
+            else:
+                self._standalone_finished.emit(server, device, frequency, error)
+
+    def _on_standalone_timeout(self) -> None:
+        self._cancel_standalone_startup()
+        self._standalone_status.setText("連線失敗（啟動逾時）")
+        self._update_command_buttons()
+
+    def _cancel_standalone_startup(self) -> None:
+        self._standalone_timer.stop()
+        self._standalone_cancelled.set()
+        self._standalone_starting = False
 
     @Slot(str, str, str, str)
     def _apply_standalone_result(
         self, server: str, device: str, frequency: str, error: str
     ) -> None:
-        self._standalone_starting = False
-        if self._standalone_close_requested:
-            self.close()
+        if self._standalone_cancelled.is_set():
+            if self._tcp_client is not None:
+                Thread(target=self._tcp_client.disconnect_roic, daemon=True).start()
             return
+        self._standalone_timer.stop()
+        self._standalone_starting = False
         self._standalone_daq_device = device or None
         self._update_command_buttons()
         if not server:
             self._standalone_status.setText("連線失敗")
+            self._standalone_status.setToolTip(error)
             return
         result = "失敗" if error else "成功"
         self._standalone_status.setText(
@@ -396,10 +418,8 @@ class FunctionTestWindow(InstrumentPanelBase):
 
     def closeEvent(self, event) -> None:
         if self._standalone_starting:
-            self._standalone_close_requested = True
-            event.ignore()
-            return
-        if self._standalone and self._tcp_client is not None:
+            self._cancel_standalone_startup()
+        elif self._standalone and self._tcp_client is not None and not self._standalone_cancelled.is_set():
             self._tcp_client.disconnect_roic()
         super().closeEvent(event)
 
@@ -535,7 +555,11 @@ class FunctionTestWindow(InstrumentPanelBase):
     def _update_command_buttons(self) -> None:
         if self._analog_reading:
             return
-        connected = self._tcp_client is not None and self._tcp_client.is_connected
+        connected = (
+            self._tcp_client is not None
+            and self._tcp_client.is_connected
+            and not self._standalone_cancelled.is_set()
+        )
         clock_enabled = connected and bool(self._tcp_client.roic_clock_frequency)
         self.check_bgr_button.setEnabled(connected)
         self.check_dac_button.setEnabled(connected)
