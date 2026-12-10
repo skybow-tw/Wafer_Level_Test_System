@@ -167,7 +167,7 @@ class FunctionTestWindow(InstrumentPanelBase):
                 sync_buttons.addWidget(button)
             else:
                 clock_layout.addWidget(button)
-            display = QLineEdit("00.00")
+            display = QLineEdit("00000.00")
             display.setReadOnly(True)
             display.setAlignment(Qt.AlignmentFlag.AlignRight)
             display.setFixedHeight(32)
@@ -269,15 +269,13 @@ class FunctionTestWindow(InstrumentPanelBase):
             label.setStyleSheet(_TRANSPARENT_LABEL)
             label.setFixedWidth(bgr_label_width)
             bgr_row.addWidget(label)
-            current_display = self._make_voltage_display(100, analog)
-            current_display.setFixedSize(60, 20)
+            current_display = self._make_analog_display(analog, "00.00")
             self._bgr_current_displays.append(current_display)
             bgr_row.addWidget(current_display)
             current_unit = QLabel("uA=")
             current_unit.setStyleSheet(_TRANSPARENT_LABEL)
             bgr_row.addWidget(current_unit)
-            voltage_display = self._make_voltage_display(90, analog)
-            voltage_display.setFixedSize(60, 20)
+            voltage_display = self._make_analog_display(analog, "0.000")
             self._bgr_voltage_displays.append(voltage_display)
             bgr_row.addWidget(voltage_display)
             voltage_unit = QLabel("V")
@@ -300,7 +298,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             dac_row.addWidget(code_label)
             displays: list[QLCDNumber] = []
             for name in ("VL", "VH", "VREF"):
-                display = self._make_voltage_display(90, analog)
+                display = self._make_analog_display(analog, "0.000")
                 displays.append(display)
                 unit = QLabel("V")
                 unit.setStyleSheet(_TRANSPARENT_LABEL)
@@ -326,12 +324,12 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._update_command_buttons()
 
     @staticmethod
-    def _make_voltage_display(width: int, parent: QWidget) -> QLCDNumber:
+    def _make_analog_display(parent: QWidget, initial_value: str) -> QLCDNumber:
         display = QLCDNumber(parent)
         display.setDigitCount(6)
-        display.setFixedWidth(width)
+        display.setFixedSize(60, 25)
         display.setSegmentStyle(QLCDNumber.SegmentStyle.Flat)
-        display.display("00.00")
+        display.display(initial_value)
         return display
 
     @staticmethod

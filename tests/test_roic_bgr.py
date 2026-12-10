@@ -97,7 +97,7 @@ class BgrMeasurementTest(unittest.TestCase):
             [4.99, 9.99, 19.89, 40.01],
         )
         for display in (*self.window._bgr_current_displays, *self.window._bgr_voltage_displays):
-            self.assertEqual((display.width(), display.height()), (60, 20))
+            self.assertEqual((display.width(), display.height()), (60, 25))
 
     def test_unexpected_ack_stops_before_daq_read(self) -> None:
         self.client.replies = deque([b"BGR_ERROR\n"])
