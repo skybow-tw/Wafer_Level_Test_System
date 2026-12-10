@@ -287,6 +287,10 @@ class FunctionTestWindow(InstrumentPanelBase):
                 dac_row.addWidget(name_label)
                 dac_row.addWidget(display)
                 dac_row.addWidget(unit)
+                if name != "VREF":
+                    separator = QLabel(",")
+                    separator.setStyleSheet(_TRANSPARENT_LABEL)
+                    dac_row.addWidget(separator)
             dac_row.addStretch()
             self._dac_voltage_displays.append(displays)
             analog_layout.addLayout(dac_row, row, 1)

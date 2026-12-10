@@ -212,6 +212,16 @@ class BgrMeasurementTest(unittest.TestCase):
              if label.text().startswith("code:")],
             ["code:0x00", "code:0xFF"],
         )
+        analog_layout = dac_first.parentWidget().layout()
+        for row, code in enumerate(("0x00", "0xFF"), 4):
+            dac_row = analog_layout.itemAtPosition(row, 1).layout()
+            labels = [item.widget().text() for index in range(dac_row.count())
+                      if (item := dac_row.itemAt(index)).widget() is not None
+                      and isinstance(item.widget(), QLabel)]
+            self.assertEqual(
+                labels,
+                [f"code:{code}", "VL:", "V", ",", "VH:", "V", ",", "VREF:", "V"],
+            )
         y = lambda widget: widget.mapTo(self.window, widget.rect().topLeft()).y()
         x = lambda widget: widget.mapTo(self.window, widget.rect().topLeft()).x()
         self.assertLess(y(bgr_last), y(self.window.check_dac_button))
