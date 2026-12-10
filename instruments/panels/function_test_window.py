@@ -139,7 +139,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         sidebar.addStretch()
 
         pclk_layout = QHBoxLayout()
-        sync_group = QGroupBox("SYNC Signals")
+        sync_group = QGroupBox("Digital_SYNC Signals")
         sync_layout = QGridLayout(sync_group)
         self._sync_checks_enabled = False
         self._sync_check_buttons: list[QPushButton] = []
@@ -181,7 +181,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         pclk_layout.addStretch()
         sections.addLayout(pclk_layout)
 
-        register_map = QGroupBox("Digital_SPI Function Test_Register Map Read/Write")
+        register_map = QGroupBox("Digital_Register Map")
         register_layout = QVBoxLayout(register_map)
         register_layout.setContentsMargins(10, 4, 10, 8)
         register_layout.setSpacing(4)
