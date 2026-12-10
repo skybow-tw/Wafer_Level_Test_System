@@ -140,7 +140,14 @@ class FunctionTestWindow(InstrumentPanelBase):
         sidebar.addStretch()
 
         pclk_layout = QHBoxLayout()
+        sync_buttons = QHBoxLayout()
         sync_layout = QHBoxLayout()
+        self._sync_checks_enabled = False
+        self._sync_check_buttons: list[QPushButton] = []
+        self.enable_sync_button = QPushButton("Enable")
+        self.enable_sync_button.setFixedSize(130, 30)
+        self.enable_sync_button.clicked.connect(self._enable_sync_checks)
+        sync_buttons.addWidget(self.enable_sync_button)
         for name, check, clock_layout in (
             ("Check PCLK", "PCLK_Check", pclk_layout),
             ("Check V_SYNC", "V_SYNC_Check", sync_layout),
@@ -152,7 +159,14 @@ class FunctionTestWindow(InstrumentPanelBase):
                 sync_layout.addWidget(separator)
             button = self._make_command_button(name, f"PI5, {check}\n")
             self._clock_check_buttons.append(button)
-            clock_layout.addWidget(button)
+            if clock_layout is sync_layout:
+                self._sync_check_buttons.append(button)
+                button.setStyleSheet(
+                    "QPushButton:disabled { background-color: #e4e4e4; color: #777; }"
+                )
+                sync_buttons.addWidget(button)
+            else:
+                clock_layout.addWidget(button)
             display = QLineEdit("--")
             display.setReadOnly(True)
             display.setAlignment(Qt.AlignmentFlag.AlignRight)
@@ -209,6 +223,8 @@ class FunctionTestWindow(InstrumentPanelBase):
         register_tables.addStretch()
         register_layout.addLayout(register_tables)
         sections.addWidget(register_map, alignment=Qt.AlignmentFlag.AlignLeft)
+        sync_buttons.addStretch()
+        sections.addLayout(sync_buttons)
         sync_layout.addStretch()
         sections.addLayout(sync_layout)
 
@@ -447,6 +463,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             *self._sequence_buttons,
             self.check_bgr_button,
             self.check_dac_button,
+            self.enable_sync_button,
             self.exit_button,
         ):
             button.setEnabled(False)
@@ -574,6 +591,10 @@ class FunctionTestWindow(InstrumentPanelBase):
             for display, value in zip(displays, readings):
                 display.display(f"{value:.3f}")
 
+    def _enable_sync_checks(self) -> None:
+        self._sync_checks_enabled = True
+        self._update_command_buttons()
+
     def _update_command_buttons(self) -> None:
         if self._analog_reading:
             return
@@ -583,6 +604,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             and not self._standalone_cancelled.is_set()
         )
         clock_enabled = connected and bool(self._tcp_client.roic_clock_frequency)
+        self.enable_sync_button.setEnabled(clock_enabled and not self._sync_checks_enabled)
         self.check_bgr_button.setEnabled(connected)
         self.check_dac_button.setEnabled(connected)
         self.start_button.setEnabled(clock_enabled)
@@ -591,7 +613,9 @@ class FunctionTestWindow(InstrumentPanelBase):
         self.analog_sequence_button.setEnabled(connected)
         self.exit_button.setEnabled(True)
         for button in self._command_buttons:
-            if button in self._clock_check_buttons:
+            if button in self._sync_check_buttons:
+                button.setEnabled(clock_enabled and self._sync_checks_enabled)
+            elif button in self._clock_check_buttons:
                 button.setEnabled(clock_enabled)
             else:
                 button.setEnabled(connected)
@@ -652,6 +676,7 @@ class FunctionTestWindow(InstrumentPanelBase):
                 button.setEnabled(False)
             self.check_bgr_button.setEnabled(False)
             self.check_dac_button.setEnabled(False)
+            self.enable_sync_button.setEnabled(False)
             self.exit_button.setEnabled(False)
             if check in _REGISTER_READS:
                 self._register_tables[check].setRowCount(0)
