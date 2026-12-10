@@ -217,10 +217,26 @@ class FunctionTestWindow(InstrumentPanelBase):
             max(130, self.check_bgr_button.sizeHint().width()), 30
         )
         self.check_bgr_button.clicked.connect(self._check_bgr_current)
-        analog_layout.addWidget(self.check_bgr_button, 0, 0, Qt.AlignmentFlag.AlignTop)
+        bgr_controls = QVBoxLayout()
+        bgr_controls.addWidget(self.check_bgr_button)
+        resistance_row = QHBoxLayout()
+        self._bgr_resistance_combo = QComboBox(analog)
+        for label_text, ohms in (("1k", 1000), ("5K", 5000), ("10K", 10000)):
+            self._bgr_resistance_combo.addItem(label_text, ohms)
+        self._bgr_resistance_combo.setCurrentIndex(2)
+        self._bgr_resistance_combo.setFixedWidth(65)
+        self._bgr_resistance_combo.setAccessibleName("BGR resistance")
+        self._bgr_resistance_combo.currentIndexChanged.connect(self._update_all_bgr_currents)
+        resistance_row.addWidget(self._bgr_resistance_combo)
+        resistance_unit = QLabel("Ω")
+        resistance_unit.setStyleSheet(_TRANSPARENT_LABEL)
+        resistance_row.addWidget(resistance_unit)
+        resistance_row.addStretch()
+        bgr_controls.addLayout(resistance_row)
+        bgr_controls.addStretch()
+        analog_layout.addLayout(bgr_controls, 0, 0, 4, 1)
         self._bgr_voltage_displays: list[QLCDNumber] = []
         self._bgr_current_displays: list[QLCDNumber] = []
-        self._bgr_resistance_combos: list[QComboBox] = []
         self._bgr_voltages: list[float | None] = [None] * 4
         bgr_label_width = max(
             analog.fontMetrics().horizontalAdvance(f"BGR_{target}uA:")
@@ -235,32 +251,19 @@ class FunctionTestWindow(InstrumentPanelBase):
             label.setFixedWidth(bgr_label_width)
             bgr_row.addWidget(label)
             current_display = self._make_voltage_display(100, analog)
+            current_display.setFixedSize(60, 20)
             self._bgr_current_displays.append(current_display)
             bgr_row.addWidget(current_display)
             current_unit = QLabel("uA=")
             current_unit.setStyleSheet(_TRANSPARENT_LABEL)
             bgr_row.addWidget(current_unit)
             voltage_display = self._make_voltage_display(90, analog)
+            voltage_display.setFixedSize(60, 20)
             self._bgr_voltage_displays.append(voltage_display)
             bgr_row.addWidget(voltage_display)
-            voltage_unit = QLabel("V /")
+            voltage_unit = QLabel("V")
             voltage_unit.setStyleSheet(_TRANSPARENT_LABEL)
             bgr_row.addWidget(voltage_unit)
-            resistance = QComboBox(analog)
-            for label_text, ohms in (("1k", 1000), ("5K", 5000), ("10K", 10000)):
-                resistance.addItem(label_text, ohms)
-            resistance.setCurrentIndex(2)
-            resistance.setFixedWidth(65)
-            resistance.setAccessibleName(f"BGR_{target}uA resistance")
-            self._bgr_resistance_combos.append(resistance)
-            bgr_index = row
-            resistance.currentIndexChanged.connect(
-                lambda _index, index=bgr_index: self._update_bgr_current(index)
-            )
-            bgr_row.addWidget(resistance)
-            resistance_unit = QLabel("Ω")
-            resistance_unit.setStyleSheet(_TRANSPARENT_LABEL)
-            bgr_row.addWidget(resistance_unit)
             bgr_row.addStretch()
             analog_layout.addLayout(bgr_row, row, 1)
 
@@ -463,11 +466,15 @@ class FunctionTestWindow(InstrumentPanelBase):
 
     def _update_bgr_current(self, index: int) -> None:
         voltage = self._bgr_voltages[index]
-        resistance = self._bgr_resistance_combos[index].currentData()
+        resistance = self._bgr_resistance_combo.currentData()
         if voltage is None or not resistance:
             self._bgr_current_displays[index].display("--")
             return
         self._bgr_current_displays[index].display(f"{voltage * 1_000_000 / resistance:.3f}")
+
+    def _update_all_bgr_currents(self) -> None:
+        for index in range(len(self._bgr_voltages)):
+            self._update_bgr_current(index)
 
     def _read_bgr_currents(self) -> None:
         try:

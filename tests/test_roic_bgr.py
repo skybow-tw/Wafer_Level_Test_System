@@ -85,14 +85,19 @@ class BgrMeasurementTest(unittest.TestCase):
             [[display.value() for display in row] for row in self.window._dac_voltage_displays],
             [[0] * 3, [0] * 3],
         )
-        combos = self.window._bgr_resistance_combos
-        self.assertEqual([combo.currentText() for combo in combos], ["10K"] * 4)
+        combo = self.window._bgr_resistance_combo
+        self.assertEqual(combo.currentText(), "10K")
         self.assertEqual(
-            [combos[0].itemText(index) for index in range(combos[0].count())],
+            [combo.itemText(index) for index in range(combo.count())],
             ["1k", "5K", "10K"],
         )
-        combos[0].setCurrentIndex(0)
-        self.assertEqual(self.window._bgr_current_displays[0].value(), 4.99)
+        combo.setCurrentIndex(0)
+        self.assertEqual(
+            [display.value() for display in self.window._bgr_current_displays],
+            [4.99, 9.99, 19.89, 40.01],
+        )
+        for display in (*self.window._bgr_current_displays, *self.window._bgr_voltage_displays):
+            self.assertEqual((display.width(), display.height()), (60, 20))
 
     def test_unexpected_ack_stops_before_daq_read(self) -> None:
         self.client.replies = deque([b"BGR_ERROR\n"])
@@ -228,6 +233,8 @@ class BgrMeasurementTest(unittest.TestCase):
         self.assertEqual(y(self.window.check_dac_button), y(dac_first))
         self.assertLess(x(self.window.check_bgr_button), x(bgr_last))
         self.assertLess(x(self.window.check_dac_button), x(dac_first))
+        self.assertEqual(len(self.window.findChildren(type(self.window._bgr_resistance_combo))), 1)
+        self.assertGreater(y(self.window._bgr_resistance_combo), y(self.window.check_bgr_button))
         self.assertEqual(self.window.check_bgr_button.text(), "Check BGR Current")
         self.assertFalse(hasattr(self.window, "enable_output_button"))
 
