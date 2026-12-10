@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 import re
 from threading import Event, Thread
-from time import monotonic
+from time import monotonic, sleep
 
 from PySide6.QtCore import Qt, Signal, Slot, QTimer
 from PySide6.QtGui import QColor, QFontMetrics
@@ -211,15 +211,13 @@ class FunctionTestWindow(InstrumentPanelBase):
 
         analog = QGroupBox("Analog_Output Test")
         analog_layout = QGridLayout(analog)
-        analog_layout.setColumnStretch(5, 1)
+        analog_layout.setColumnStretch(1, 1)
         self.check_bgr_button = QPushButton("Check BGR Current")
         self.check_bgr_button.setFixedSize(
             max(130, self.check_bgr_button.sizeHint().width()), 30
         )
         self.check_bgr_button.clicked.connect(self._check_bgr_current)
-        analog_layout.addWidget(
-            self.check_bgr_button, 0, 0, 1, 6, Qt.AlignmentFlag.AlignLeft
-        )
+        analog_layout.addWidget(self.check_bgr_button, 0, 0, Qt.AlignmentFlag.AlignTop)
         self._bgr_voltage_displays: list[QLCDNumber] = []
         self._bgr_current_displays: list[QLCDNumber] = []
         self._bgr_resistance_combos: list[QComboBox] = []
@@ -228,7 +226,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             analog.fontMetrics().horizontalAdvance(f"BGR_{target}uA:")
             for target in _BGR_TARGETS
         ) + 4
-        for row, target in enumerate(_BGR_TARGETS, 1):
+        for row, target in enumerate(_BGR_TARGETS):
             bgr_row = QHBoxLayout()
             bgr_row.setContentsMargins(0, 0, 0, 0)
             bgr_row.setSpacing(3)
@@ -255,7 +253,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             resistance.setFixedWidth(65)
             resistance.setAccessibleName(f"BGR_{target}uA resistance")
             self._bgr_resistance_combos.append(resistance)
-            bgr_index = row - 1
+            bgr_index = row
             resistance.currentIndexChanged.connect(
                 lambda _index, index=bgr_index: self._update_bgr_current(index)
             )
@@ -264,34 +262,34 @@ class FunctionTestWindow(InstrumentPanelBase):
             resistance_unit.setStyleSheet(_TRANSPARENT_LABEL)
             bgr_row.addWidget(resistance_unit)
             bgr_row.addStretch()
-            analog_layout.addLayout(bgr_row, row, 0, 1, 6)
+            analog_layout.addLayout(bgr_row, row, 1)
 
         self.check_dac_button = QPushButton("Check DAC")
         self.check_dac_button.setFixedSize(130, 30)
         self.check_dac_button.clicked.connect(self._check_dac)
-        analog_layout.addWidget(
-            self.check_dac_button, 5, 0, 1, 6, Qt.AlignmentFlag.AlignLeft
-        )
-        self._dac_voltage_displays: list[QLCDNumber] = []
-        dac_row = QHBoxLayout()
-        dac_row.setContentsMargins(0, 0, 0, 0)
-        dac_row.setSpacing(2)
-        for name in ("VH", "VREF", "VL"):
-            display = self._make_voltage_display(90, analog)
-            self._dac_voltage_displays.append(display)
-            unit = QLabel("V")
-            unit.setStyleSheet(_TRANSPARENT_LABEL)
-            name_label = QLabel(f"{name}:")
-            name_label.setStyleSheet(_TRANSPARENT_LABEL)
-            dac_row.addWidget(name_label)
-            dac_row.addWidget(display)
-            dac_row.addWidget(unit)
-            if name != "VL":
-                separator = QLabel(",")
-                separator.setStyleSheet(_TRANSPARENT_LABEL)
-                dac_row.addWidget(separator)
-        dac_row.addStretch()
-        analog_layout.addLayout(dac_row, 6, 0, 1, 6)
+        analog_layout.addWidget(self.check_dac_button, 4, 0, 2, 1, Qt.AlignmentFlag.AlignTop)
+        self._dac_voltage_displays: list[list[QLCDNumber]] = []
+        for row, code in enumerate(("0x00", "0xFF"), 4):
+            dac_row = QHBoxLayout()
+            dac_row.setContentsMargins(0, 0, 0, 0)
+            dac_row.setSpacing(2)
+            code_label = QLabel(f"code:{code}")
+            code_label.setStyleSheet(_TRANSPARENT_LABEL)
+            dac_row.addWidget(code_label)
+            displays: list[QLCDNumber] = []
+            for name in ("VL", "VH", "VREF"):
+                display = self._make_voltage_display(90, analog)
+                displays.append(display)
+                unit = QLabel("V")
+                unit.setStyleSheet(_TRANSPARENT_LABEL)
+                name_label = QLabel(f"{name}:")
+                name_label.setStyleSheet(_TRANSPARENT_LABEL)
+                dac_row.addWidget(name_label)
+                dac_row.addWidget(display)
+                dac_row.addWidget(unit)
+            dac_row.addStretch()
+            self._dac_voltage_displays.append(displays)
+            analog_layout.addLayout(dac_row, row, 1)
         sections.addWidget(analog, alignment=Qt.AlignmentFlag.AlignLeft)
         sections.addStretch()
         self.setCentralWidget(root)
@@ -455,7 +453,7 @@ class FunctionTestWindow(InstrumentPanelBase):
     def _check_dac(self) -> None:
         if not self._begin_analog_check():
             return
-        for display in self._dac_voltage_displays:
+        for display in (display for row in self._dac_voltage_displays for display in row):
             display.display("--")
         Thread(target=self._read_dac_voltages, daemon=True).start()
 
@@ -481,9 +479,9 @@ class FunctionTestWindow(InstrumentPanelBase):
                 client.send(f"PI5, SetBGR_{target}uA\n")
                 self._wait_for_bgr_ack(client)
                 values = read_roic_voltages(device)
-                if len(values) != 4:
-                    raise RuntimeError("Expected four voltage readings from NI DAQ.")
-                self._bgr_voltage_received.emit(index, values[0])
+                if len(values) != 7:
+                    raise RuntimeError("Expected seven voltage readings from NI DAQ.")
+                self._bgr_voltage_received.emit(index, values[index])
         except Exception as exc:
             self._bgr_finished.emit(str(exc))
         else:
@@ -491,17 +489,26 @@ class FunctionTestWindow(InstrumentPanelBase):
 
     def _read_dac_voltages(self) -> None:
         try:
+            client = self._tcp_client
+            if client is None or not client.is_connected:
+                raise ConnectionError("Server is not connected.")
             device = (
                 self._standalone_daq_device if self._standalone
                 else self._roic_settings.get_daq_device()
             )
-            values = read_roic_voltages(device)
-            if len(values) != 4:
-                raise RuntimeError("Expected four voltage readings from NI DAQ.")
+            first = read_roic_voltages(device)
+            if len(first) != 7:
+                raise RuntimeError("Expected seven voltage readings from NI DAQ.")
+            for address in ("0x2E", "0x2F", "0x30"):
+                client.send(f"PI5, SPI_WrtRegMap_Dig,{address},0xFF\n")
+            sleep(1)
+            second = read_roic_voltages(device)
+            if len(second) != 7:
+                raise RuntimeError("Expected seven voltage readings from NI DAQ.")
         except Exception as exc:
             self._dac_finished.emit([], str(exc))
         else:
-            self._dac_finished.emit(values[1:], "")
+            self._dac_finished.emit((first[4:7], second[4:7]), "")
 
     def _wait_for_bgr_ack(self, client: BmtTcpClient) -> None:
         deadline = monotonic() + 5
@@ -540,7 +547,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             QMessageBox.warning(self, "BGR current check failed", error)
 
     @Slot(object, str)
-    def _apply_dac_result(self, values: list[float], error: str) -> None:
+    def _apply_dac_result(self, values: tuple[list[float], list[float]], error: str) -> None:
         self._analog_reading = False
         if self._active_sequence is self.analog_sequence_button:
             self._finish_sequence("Check DAC", error)
@@ -549,8 +556,9 @@ class FunctionTestWindow(InstrumentPanelBase):
         if error:
             QMessageBox.warning(self, "DAC check failed", error)
             return
-        for display, value in zip(self._dac_voltage_displays, values):
-            display.display(f"{value:.3f}")
+        for displays, readings in zip(self._dac_voltage_displays, values):
+            for display, value in zip(displays, readings):
+                display.display(f"{value:.3f}")
 
     def _update_command_buttons(self) -> None:
         if self._analog_reading:

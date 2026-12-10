@@ -48,10 +48,10 @@ class BgrMeasurementTest(unittest.TestCase):
 
     def test_each_bgr_setting_precedes_its_daq_read(self) -> None:
         readings = [
-            [0.00499, 2.2, 1.47, 0.8],
-            [0.00999, 2.2, 1.47, 0.8],
-            [0.01989, 2.2, 1.47, 0.8],
-            [0.04001, 2.2, 1.47, 0.8],
+            [0.00499, 0, 0, 0, 0.8, 2.2, 1.47],
+            [0, 0.00999, 0, 0, 0.8, 2.2, 1.47],
+            [0, 0, 0.01989, 0, 0.8, 2.2, 1.47],
+            [0, 0, 0, 0.04001, 0.8, 2.2, 1.47],
         ]
         events: list[str] = []
         original_send = self.client.send
@@ -81,7 +81,10 @@ class BgrMeasurementTest(unittest.TestCase):
             [display.value() for display in self.window._bgr_current_displays],
             [0.499, 0.999, 1.989, 4.001],
         )
-        self.assertEqual([display.value() for display in self.window._dac_voltage_displays], [0] * 3)
+        self.assertEqual(
+            [[display.value() for display in row] for row in self.window._dac_voltage_displays],
+            [[0] * 3, [0] * 3],
+        )
         combos = self.window._bgr_resistance_combos
         self.assertEqual([combo.currentText() for combo in combos], ["10K"] * 4)
         self.assertEqual(
@@ -108,16 +111,24 @@ class BgrMeasurementTest(unittest.TestCase):
         self.assertEqual(len(self.client.replies), 0)
 
     def test_dac_check_reads_only_dac_channels(self) -> None:
-        with patch(
-            "instruments.panels.function_test_window.read_roic_voltages",
-            return_value=[0.005, 2.2, 1.47, 0.8],
-        ) as read_daq:
+        with (
+            patch("instruments.panels.function_test_window.read_roic_voltages", side_effect=[
+                [0, 0, 0, 0, 0.8, 2.2, 1.47],
+                [0, 0, 0, 0, 0.9, 2.3, 1.57],
+            ]) as read_daq,
+            patch("instruments.panels.function_test_window.sleep") as wait,
+        ):
             self.window._read_dac_voltages()
-        read_daq.assert_called_once()
-        self.assertEqual(self.client.sent, [])
+        self.assertEqual(read_daq.call_count, 2)
+        wait.assert_called_once_with(1)
+        self.assertEqual(self.client.sent, [
+            "PI5, SPI_WrtRegMap_Dig,0x2E,0xFF\n",
+            "PI5, SPI_WrtRegMap_Dig,0x2F,0xFF\n",
+            "PI5, SPI_WrtRegMap_Dig,0x30,0xFF\n",
+        ])
         self.assertEqual(
-            [display.value() for display in self.window._dac_voltage_displays],
-            [2.2, 1.47, 0.8],
+            [[display.value() for display in row] for row in self.window._dac_voltage_displays],
+            [[0.8, 2.2, 1.47], [0.9, 2.3, 1.57]],
         )
 
     def test_analog_test_runs_bgr_then_dac_without_enable_output(self) -> None:
@@ -130,11 +141,12 @@ class BgrMeasurementTest(unittest.TestCase):
 
         readings = iter(
             [
-                [0.005, 2.2, 1.47, 0.8],
-                [0.01, 2.2, 1.47, 0.8],
-                [0.02, 2.2, 1.47, 0.8],
-                [0.04, 2.2, 1.47, 0.8],
-                [0.04, 2.2, 1.47, 0.8],
+                [0.005, 0, 0, 0, 0.8, 2.2, 1.47],
+                [0, 0.01, 0, 0, 0.8, 2.2, 1.47],
+                [0, 0, 0.02, 0, 0.8, 2.2, 1.47],
+                [0, 0, 0, 0.04, 0.8, 2.2, 1.47],
+                [0, 0, 0, 0, 0.8, 2.2, 1.47],
+                [0, 0, 0, 0, 0.9, 2.3, 1.57],
             ]
         )
 
@@ -154,6 +166,7 @@ class BgrMeasurementTest(unittest.TestCase):
         with (
             patch("instruments.panels.function_test_window.read_roic_voltages", read_daq),
             patch("instruments.panels.function_test_window.Thread", ImmediateThread),
+            patch("instruments.panels.function_test_window.sleep"),
         ):
             self.window.analog_sequence_button.click()
         self.assertEqual(
@@ -164,15 +177,19 @@ class BgrMeasurementTest(unittest.TestCase):
                 "PI5, SetBGR_2uA", "DAQ",
                 "PI5, SetBGR_4uA", "DAQ",
                 "DAQ",
+                "PI5, SPI_WrtRegMap_Dig,0x2E,0xFF",
+                "PI5, SPI_WrtRegMap_Dig,0x2F,0xFF",
+                "PI5, SPI_WrtRegMap_Dig,0x30,0xFF",
+                "DAQ",
             ],
         )
         self.assertIsNone(self.window._active_sequence)
         self.assertEqual(
-            [display.value() for display in self.window._dac_voltage_displays],
-            [2.2, 1.47, 0.8],
+            [[display.value() for display in row] for row in self.window._dac_voltage_displays],
+            [[0.8, 2.2, 1.47], [0.9, 2.3, 1.57]],
         )
 
-    def test_dac_button_is_below_four_bgr_rows(self) -> None:
+    def test_analog_buttons_are_left_of_measurement_rows(self) -> None:
         self.window.show()
         self.app.processEvents()
         bgr_last = next(
@@ -181,18 +198,26 @@ class BgrMeasurementTest(unittest.TestCase):
         )
         dac_first = next(
             label for label in self.window.findChildren(QLabel)
-            if label.text() == "VH:"
+            if label.text() == "code:0x00"
         )
         self.assertEqual(
             [
                 label.text() for label in self.window.findChildren(QLabel)
                 if label.text() in {"VH:", "VREF:", "VL:"}
             ],
-            ["VH:", "VREF:", "VL:"],
+            ["VL:", "VH:", "VREF:"] * 2,
+        )
+        self.assertEqual(
+            [label.text() for label in self.window.findChildren(QLabel)
+             if label.text().startswith("code:")],
+            ["code:0x00", "code:0xFF"],
         )
         y = lambda widget: widget.mapTo(self.window, widget.rect().topLeft()).y()
+        x = lambda widget: widget.mapTo(self.window, widget.rect().topLeft()).x()
         self.assertLess(y(bgr_last), y(self.window.check_dac_button))
-        self.assertLess(y(self.window.check_dac_button), y(dac_first))
+        self.assertEqual(y(self.window.check_dac_button), y(dac_first))
+        self.assertLess(x(self.window.check_bgr_button), x(bgr_last))
+        self.assertLess(x(self.window.check_dac_button), x(dac_first))
         self.assertEqual(self.window.check_bgr_button.text(), "Check BGR Current")
         self.assertFalse(hasattr(self.window, "enable_output_button"))
 
