@@ -167,7 +167,7 @@ class FunctionTestWindow(InstrumentPanelBase):
                 sync_buttons.addWidget(button)
             else:
                 clock_layout.addWidget(button)
-            display = QLineEdit("--")
+            display = QLineEdit("00.00")
             display.setReadOnly(True)
             display.setAlignment(Qt.AlignmentFlag.AlignRight)
             display.setFixedHeight(32)
@@ -331,7 +331,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         display.setDigitCount(6)
         display.setFixedWidth(width)
         display.setSegmentStyle(QLCDNumber.SegmentStyle.Flat)
-        display.display("--")
+        display.display("00.00")
         return display
 
     @staticmethod
