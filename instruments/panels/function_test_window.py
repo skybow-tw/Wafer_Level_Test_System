@@ -139,14 +139,15 @@ class FunctionTestWindow(InstrumentPanelBase):
         sidebar.addStretch()
 
         pclk_layout = QHBoxLayout()
-        sync_layout = QGridLayout()
+        sync_group = QGroupBox("SYNC Signals")
+        sync_layout = QGridLayout(sync_group)
         self._sync_checks_enabled = False
         self._sync_check_buttons: list[QPushButton] = []
         self.enable_sync_button = QPushButton("Enable")
         self.enable_sync_button.setFixedSize(130, 30)
         self.enable_sync_button.clicked.connect(self._enable_sync_checks)
         sync_layout.addWidget(self.enable_sync_button, 0, 0)
-        for column, (name, check) in enumerate((
+        for index, (name, check) in enumerate((
             ("Check PCLK", "PCLK_Check"),
             ("Check V_SYNC", "V_SYNC_Check"),
             ("Check H_SYNC", "H_SYNC_Check"),
@@ -166,7 +167,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             self._set_indicator(lamp, None)
             status_label = QLabel("PASS")
             status_label.setStyleSheet(f"{_TRANSPARENT_LABEL} font-size: 9pt;")
-            if column == 0:
+            if index == 0:
                 for widget in (button, display, unit, lamp, status_label):
                     pclk_layout.addWidget(widget)
             else:
@@ -174,18 +175,9 @@ class FunctionTestWindow(InstrumentPanelBase):
                 button.setStyleSheet(
                     "QPushButton:disabled { background-color: #e4e4e4; color: #777; }"
                 )
-                controls = QHBoxLayout()
-                for widget in (button, lamp, status_label):
-                    controls.addWidget(widget)
-                controls.addStretch()
-                sync_layout.addLayout(controls, 0, column)
-                readout = QHBoxLayout()
-                readout.addWidget(display)
-                readout.addWidget(unit)
-                readout.addStretch()
-                sync_layout.addLayout(readout, 1, column)
+                for column, widget in enumerate((button, display, unit, lamp, status_label), 1):
+                    sync_layout.addWidget(widget, index - 1, column)
             self._clock_rows[check] = display, lamp, status_label
-        sync_layout.setColumnStretch(3, 1)
         pclk_layout.addStretch()
         sections.addLayout(pclk_layout)
 
@@ -224,7 +216,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         register_tables.addStretch()
         register_layout.addLayout(register_tables)
         sections.addWidget(register_map, alignment=Qt.AlignmentFlag.AlignLeft)
-        sections.addLayout(sync_layout)
+        sections.addWidget(sync_group, alignment=Qt.AlignmentFlag.AlignLeft)
 
         analog = QGroupBox("Analog_Output Test")
         analog_layout = QGridLayout(analog)
