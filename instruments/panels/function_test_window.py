@@ -228,7 +228,7 @@ class FunctionTestWindow(InstrumentPanelBase):
 
         analog = QGroupBox("Analog_Output Test")
         analog_layout = QGridLayout(analog)
-        analog_layout.setColumnStretch(1, 1)
+        analog_layout.setColumnStretch(2, 1)
         self.check_bgr_button = QPushButton("Check BGR Current")
         self.check_bgr_button.setFixedSize(
             max(130, self.check_bgr_button.sizeHint().width()), 30
@@ -251,7 +251,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         resistance_row.addStretch()
         bgr_controls.addLayout(resistance_row)
         bgr_controls.addStretch()
-        analog_layout.addLayout(bgr_controls, 0, 0, 4, 1)
+        analog_layout.addLayout(bgr_controls, 0, 0, 2, 1)
         self._bgr_voltage_displays: list[QLCDNumber] = []
         self._bgr_current_displays: list[QLCDNumber] = []
         self._bgr_voltages: list[float | None] = [None] * 4
@@ -259,7 +259,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             analog.fontMetrics().horizontalAdvance(f"BGR_{target}uA:")
             for target in _BGR_TARGETS
         ) + 4
-        for row, target in enumerate(_BGR_TARGETS):
+        for index, target in enumerate(_BGR_TARGETS):
             bgr_row = QHBoxLayout()
             bgr_row.setContentsMargins(0, 0, 0, 0)
             bgr_row.setSpacing(3)
@@ -270,7 +270,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             current_display = self._make_analog_display(analog, "00.00")
             self._bgr_current_displays.append(current_display)
             bgr_row.addWidget(current_display)
-            current_unit = QLabel("uA=")
+            current_unit = QLabel("uA /")
             current_unit.setStyleSheet(_TRANSPARENT_LABEL)
             bgr_row.addWidget(current_unit)
             voltage_display = self._make_analog_display(analog, "0.000")
@@ -280,14 +280,15 @@ class FunctionTestWindow(InstrumentPanelBase):
             voltage_unit.setStyleSheet(_TRANSPARENT_LABEL)
             bgr_row.addWidget(voltage_unit)
             bgr_row.addStretch()
-            analog_layout.addLayout(bgr_row, row, 1)
+            row, column = divmod(index, 2)
+            analog_layout.addLayout(bgr_row, row, column + 1)
 
         self.check_dac_button = QPushButton("Check DAC")
         self.check_dac_button.setFixedSize(130, 30)
         self.check_dac_button.clicked.connect(self._check_dac)
-        analog_layout.addWidget(self.check_dac_button, 4, 0, 2, 1, Qt.AlignmentFlag.AlignTop)
+        analog_layout.addWidget(self.check_dac_button, 2, 0, 2, 1, Qt.AlignmentFlag.AlignTop)
         self._dac_voltage_displays: list[list[QLCDNumber]] = []
-        for row, code in enumerate(("0x00", "0xFF"), 4):
+        for row, code in enumerate(("0x00", "0xFF"), 2):
             dac_row = QHBoxLayout()
             dac_row.setContentsMargins(0, 0, 0, 0)
             dac_row.setSpacing(2)
@@ -311,7 +312,7 @@ class FunctionTestWindow(InstrumentPanelBase):
                     dac_row.addWidget(separator)
             dac_row.addStretch()
             self._dac_voltage_displays.append(displays)
-            analog_layout.addLayout(dac_row, row, 1)
+            analog_layout.addLayout(dac_row, row, 1, 1, 2)
         sections.addWidget(analog, alignment=Qt.AlignmentFlag.AlignLeft)
         sections.addStretch()
         self.setCentralWidget(root)
