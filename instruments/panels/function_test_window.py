@@ -22,7 +22,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLCDNumber,
-    QLineEdit,
     QMessageBox,
     QPushButton,
     QTableWidget,
@@ -75,7 +74,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._standalone_daq_device: str | None = None
         self._standalone_finished.connect(self._apply_standalone_result)
         self._reply_buffer = b""
-        self._clock_rows: dict[str, tuple[QLineEdit, QLabel, QLabel]] = {}
+        self._clock_rows: dict[str, tuple[QLCDNumber, QLabel, QLabel]] = {}
         self._pending_checks: deque[str] = deque()
         self._active_sequence: QPushButton | None = None
         self._command_buttons: list[QPushButton] = []
@@ -140,51 +139,53 @@ class FunctionTestWindow(InstrumentPanelBase):
         sidebar.addStretch()
 
         pclk_layout = QHBoxLayout()
-        sync_buttons = QHBoxLayout()
-        sync_layout = QHBoxLayout()
+        sync_layout = QGridLayout()
         self._sync_checks_enabled = False
         self._sync_check_buttons: list[QPushButton] = []
         self.enable_sync_button = QPushButton("Enable")
         self.enable_sync_button.setFixedSize(130, 30)
         self.enable_sync_button.clicked.connect(self._enable_sync_checks)
-        sync_buttons.addWidget(self.enable_sync_button)
-        for name, check, clock_layout in (
-            ("Check PCLK", "PCLK_Check", pclk_layout),
-            ("Check V_SYNC", "V_SYNC_Check", sync_layout),
-            ("Check H_SYNC", "H_SYNC_Check", sync_layout),
-        ):
-            if check == "H_SYNC_Check":
-                separator = QLabel(",")
-                separator.setStyleSheet(_TRANSPARENT_LABEL)
-                sync_layout.addWidget(separator)
+        sync_layout.addWidget(self.enable_sync_button, 0, 0)
+        for column, (name, check) in enumerate((
+            ("Check PCLK", "PCLK_Check"),
+            ("Check V_SYNC", "V_SYNC_Check"),
+            ("Check H_SYNC", "H_SYNC_Check"),
+        )):
             button = self._make_command_button(name, f"PI5, {check}\n")
             self._clock_check_buttons.append(button)
-            if clock_layout is sync_layout:
+            display = QLCDNumber()
+            display.setSmallDecimalPoint(True)
+            display.setDigitCount(7)
+            display.setFixedSize(100, 32)
+            display.setSegmentStyle(QLCDNumber.SegmentStyle.Flat)
+            display.display("00000.00")
+            unit = QLabel("Hz")
+            unit.setStyleSheet(f"{_TRANSPARENT_LABEL} font-size: 9pt;")
+            lamp = QLabel()
+            lamp.setFixedSize(24, 24)
+            self._set_indicator(lamp, None)
+            status_label = QLabel("PASS")
+            status_label.setStyleSheet(f"{_TRANSPARENT_LABEL} font-size: 9pt;")
+            if column == 0:
+                for widget in (button, display, unit, lamp, status_label):
+                    pclk_layout.addWidget(widget)
+            else:
                 self._sync_check_buttons.append(button)
                 button.setStyleSheet(
                     "QPushButton:disabled { background-color: #e4e4e4; color: #777; }"
                 )
-                sync_buttons.addWidget(button)
-            else:
-                clock_layout.addWidget(button)
-            display = QLineEdit("00000.00")
-            display.setReadOnly(True)
-            display.setAlignment(Qt.AlignmentFlag.AlignRight)
-            display.setFixedHeight(32)
-            display.setStyleSheet("font-size: 14px; background: white;")
-            display.setFixedWidth(100)
-            clock_layout.addWidget(display)
-            unit = QLabel("Hz")
-            unit.setStyleSheet(f"{_TRANSPARENT_LABEL} font-size: 9pt;")
-            clock_layout.addWidget(unit)
-            lamp = QLabel()
-            lamp.setFixedSize(24, 24)
-            self._set_indicator(lamp, None)
-            clock_layout.addWidget(lamp)
-            status_label = QLabel("PASS")
-            status_label.setStyleSheet(f"{_TRANSPARENT_LABEL} font-size: 9pt;")
-            clock_layout.addWidget(status_label)
+                controls = QHBoxLayout()
+                for widget in (button, lamp, status_label):
+                    controls.addWidget(widget)
+                controls.addStretch()
+                sync_layout.addLayout(controls, 0, column)
+                readout = QHBoxLayout()
+                readout.addWidget(display)
+                readout.addWidget(unit)
+                readout.addStretch()
+                sync_layout.addLayout(readout, 1, column)
             self._clock_rows[check] = display, lamp, status_label
+        sync_layout.setColumnStretch(3, 1)
         pclk_layout.addStretch()
         sections.addLayout(pclk_layout)
 
@@ -223,9 +224,6 @@ class FunctionTestWindow(InstrumentPanelBase):
         register_tables.addStretch()
         register_layout.addLayout(register_tables)
         sections.addWidget(register_map, alignment=Qt.AlignmentFlag.AlignLeft)
-        sync_buttons.addStretch()
-        sections.addLayout(sync_buttons)
-        sync_layout.addStretch()
         sections.addLayout(sync_layout)
 
         analog = QGroupBox("Analog_Output Test")
@@ -756,7 +754,8 @@ class FunctionTestWindow(InstrumentPanelBase):
     def _apply_read_result(self, check: str, status: str, frequency: str, error: str) -> None:
         if check in self._clock_rows:
             display, lamp, status_label = self._clock_rows[check]
-            display.setText(frequency or "--")
+            display.setDigitCount(max(7, len(frequency.replace(".", ""))))
+            display.display(frequency or "--")
             status_label.setToolTip(error or status)
             self._set_indicator(lamp, not error and status == "PASS")
         elif check in _REGISTER_READS:
