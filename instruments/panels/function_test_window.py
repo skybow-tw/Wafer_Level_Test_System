@@ -12,7 +12,7 @@ from threading import Event, Thread
 from time import monotonic, sleep
 
 from PySide6.QtCore import Qt, Signal, Slot, QTimer
-from PySide6.QtGui import QColor, QFontMetrics
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -171,7 +171,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             display.setReadOnly(True)
             display.setAlignment(Qt.AlignmentFlag.AlignRight)
             display.setFixedHeight(32)
-            display.setStyleSheet("font-size: 18px; background: white;")
+            display.setStyleSheet("font-size: 14px; background: white;")
             display.setFixedWidth(100)
             clock_layout.addWidget(display)
             unit = QLabel("Hz")
@@ -756,14 +756,7 @@ class FunctionTestWindow(InstrumentPanelBase):
     def _apply_read_result(self, check: str, status: str, frequency: str, error: str) -> None:
         if check in self._clock_rows:
             display, lamp, status_label = self._clock_rows[check]
-            text = frequency or "--"
-            font = display.font()
-            font.setPixelSize(18)
-            available_width = display.width() - 10
-            while font.pixelSize() > 8 and QFontMetrics(font).horizontalAdvance(text) > available_width:
-                font.setPixelSize(font.pixelSize() - 1)
-            display.setStyleSheet(f"font-size: {font.pixelSize()}px; background: white;")
-            display.setText(text)
+            display.setText(frequency or "--")
             status_label.setToolTip(error or status)
             self._set_indicator(lamp, not error and status == "PASS")
         elif check in _REGISTER_READS:
