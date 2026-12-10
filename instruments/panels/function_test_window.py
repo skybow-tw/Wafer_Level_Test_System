@@ -139,39 +139,40 @@ class FunctionTestWindow(InstrumentPanelBase):
         sidebar.addWidget(self.exit_button)
         sidebar.addStretch()
 
-        clock = QGroupBox("Digital Output Clock Check")
-        clock_layout = QGridLayout(clock)
-        clock_layout.setContentsMargins(16, 12, 16, 10)
-        clock_layout.setHorizontalSpacing(10)
-        clock_layout.setVerticalSpacing(5)
-        clock_layout.setColumnStretch(5, 1)
-        for row, (name, check) in enumerate((
-            ("Check PCLK", "PCLK_Check"),
-            ("Check V_SYNC", "V_SYNC_Check"),
-            ("Check H_SYNC", "H_SYNC_Check"),
-        )):
+        pclk_layout = QHBoxLayout()
+        sync_layout = QHBoxLayout()
+        for name, check, clock_layout in (
+            ("Check PCLK", "PCLK_Check", pclk_layout),
+            ("Check V_SYNC", "V_SYNC_Check", sync_layout),
+            ("Check H_SYNC", "H_SYNC_Check", sync_layout),
+        ):
+            if check == "H_SYNC_Check":
+                separator = QLabel(",")
+                separator.setStyleSheet(_TRANSPARENT_LABEL)
+                sync_layout.addWidget(separator)
             button = self._make_command_button(name, f"PI5, {check}\n")
             self._clock_check_buttons.append(button)
-            clock_layout.addWidget(button, row, 0)
+            clock_layout.addWidget(button)
             display = QLineEdit("--")
             display.setReadOnly(True)
             display.setAlignment(Qt.AlignmentFlag.AlignRight)
             display.setFixedHeight(32)
             display.setStyleSheet("font-size: 18px; background: white;")
             display.setFixedWidth(100)
-            clock_layout.addWidget(display, row, 1)
+            clock_layout.addWidget(display)
             unit = QLabel("Hz")
             unit.setStyleSheet(f"{_TRANSPARENT_LABEL} font-size: 9pt;")
-            clock_layout.addWidget(unit, row, 2)
+            clock_layout.addWidget(unit)
             lamp = QLabel()
             lamp.setFixedSize(24, 24)
             self._set_indicator(lamp, None)
-            clock_layout.addWidget(lamp, row, 3)
+            clock_layout.addWidget(lamp)
             status_label = QLabel("PASS")
             status_label.setStyleSheet(f"{_TRANSPARENT_LABEL} font-size: 9pt;")
-            clock_layout.addWidget(status_label, row, 4)
+            clock_layout.addWidget(status_label)
             self._clock_rows[check] = display, lamp, status_label
-        sections.addWidget(clock, alignment=Qt.AlignmentFlag.AlignLeft)
+        pclk_layout.addStretch()
+        sections.addLayout(pclk_layout)
 
         register_map = QGroupBox("Digital_SPI Function Test_Register Map Read/Write")
         register_layout = QVBoxLayout(register_map)
@@ -208,6 +209,8 @@ class FunctionTestWindow(InstrumentPanelBase):
         register_tables.addStretch()
         register_layout.addLayout(register_tables)
         sections.addWidget(register_map, alignment=Qt.AlignmentFlag.AlignLeft)
+        sync_layout.addStretch()
+        sections.addLayout(sync_layout)
 
         analog = QGroupBox("Analog_Output Test")
         analog_layout = QGridLayout(analog)
