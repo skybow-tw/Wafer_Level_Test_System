@@ -203,7 +203,7 @@ class BgrMeasurementTest(unittest.TestCase):
         )
         dac_first = next(
             label for label in self.window.findChildren(QLabel)
-            if label.text() == "code:0x00"
+            if label.text() == "code:0x00 => "
         )
         self.assertEqual(
             [
@@ -215,7 +215,7 @@ class BgrMeasurementTest(unittest.TestCase):
         self.assertEqual(
             [label.text() for label in self.window.findChildren(QLabel)
              if label.text().startswith("code:")],
-            ["code:0x00", "code:0xFF"],
+            ["code:0x00 => ", "code:0xFF => "],
         )
         analog_layout = dac_first.parentWidget().layout()
         for row, code in enumerate(("0x00", "0xFF"), 2):
@@ -225,7 +225,7 @@ class BgrMeasurementTest(unittest.TestCase):
                       and isinstance(item.widget(), QLabel)]
             self.assertEqual(
                 labels,
-                [f"code:{code}", "VL:", "V", ",", "VH:", "V", ",", "VREF:", "V"],
+                [f"code:{code} => ", "VL:", "V", ",", "VH:", "V", ",", "VREF:", "V"],
             )
         y = lambda widget: widget.mapTo(self.window, widget.rect().topLeft()).y()
         x = lambda widget: widget.mapTo(self.window, widget.rect().topLeft()).x()

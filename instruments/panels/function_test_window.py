@@ -299,7 +299,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             dac_row = QHBoxLayout()
             dac_row.setContentsMargins(0, 0, 0, 0)
             dac_row.setSpacing(2)
-            code_label = QLabel(f"code:{code}")
+            code_label = QLabel(f"code:{code} => ")
             code_label.setStyleSheet(_TRANSPARENT_LABEL)
             dac_row.addWidget(code_label)
             displays: list[QLCDNumber] = []
