@@ -46,6 +46,10 @@ _REGISTER_READS = {
     "Read_Digital": ("Reg_Dig",),
     "Read_Analog": ("Reg_Dig", "Reg_Ana"),
 }
+_DIGITAL_TEST_CHECKS = (
+    "PCLK_Check", "Read_Digital", "Read_Analog", "Write_Read_Test",
+    "Enable_Operation", "V_SYNC_Check", "H_SYNC_Check",
+)
 
 
 class FunctionTestWindow(InstrumentPanelBase):
@@ -112,8 +116,8 @@ class FunctionTestWindow(InstrumentPanelBase):
         self.start_button.setToolTip("Runs the clock checks, then reads both register maps.")
         self.start_button.clicked.connect(self._start_full_test)
         sidebar.addWidget(self.start_button)
-        self.clock_sequence_button = QPushButton("Clock Check")
-        self.register_sequence_button = QPushButton("Read Reg. Map")
+        self.clock_sequence_button = QPushButton("Digital Test")
+        self.register_sequence_button = QPushButton("W/R Test")
         self.analog_sequence_button = QPushButton("Analog Test")
         self._sequence_buttons = (
             self.start_button, self.clock_sequence_button,
@@ -123,10 +127,10 @@ class FunctionTestWindow(InstrumentPanelBase):
             button.setFixedSize(130, 30)
             sidebar.addWidget(button)
         self.clock_sequence_button.clicked.connect(
-            lambda: self._start_sequence(self.clock_sequence_button, tuple(self._clock_rows))
+            lambda: self._start_sequence(self.clock_sequence_button, _DIGITAL_TEST_CHECKS)
         )
         self.register_sequence_button.clicked.connect(
-            lambda: self._start_sequence(self.register_sequence_button, tuple(_REGISTER_READS))
+            lambda: self._start_sequence(self.register_sequence_button, ("Write_Read_Test",))
         )
         self.analog_sequence_button.clicked.connect(
             lambda: self._start_sequence(self.analog_sequence_button, ())
@@ -634,9 +638,25 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._run_next_sequence_step()
 
     def _run_next_sequence_step(self) -> None:
-        check = self._pending_checks.popleft()
-        self._active_sequence.setToolTip(f"In progress: {check}")
-        self._send_command(f"PI5, {check}\n")
+        while self._pending_checks:
+            check = self._pending_checks.popleft()
+            self._active_sequence.setToolTip(f"In progress: {check}")
+            if check == "Write_Read_Test":
+                self._write_read_test()
+            elif check == "Enable_Operation":
+                self._enable_operation()
+            else:
+                self._send_command(f"PI5, {check}\n")
+                return
+        self._finish_sequence(check, "")
+
+    def _write_read_test(self) -> None:
+        """Placeholder for the future Write/read test TCP command and reply."""
+        pass
+
+    def _enable_operation(self) -> None:
+        """Placeholder for the future Enable operation TCP command and reply."""
+        pass
 
     def _finish_sequence(self, check: str, error: str) -> None:
         button = self._active_sequence
