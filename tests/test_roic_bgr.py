@@ -156,6 +156,19 @@ class BgrMeasurementTest(unittest.TestCase):
         self.assertIn(["VL", "0.800", "0.900"], rows)
         self.assertIn(["VREF", "1.470", "1.570"], rows)
 
+    def test_write_read_waits_for_digital_and_analog_result(self) -> None:
+        self.client.replies = deque([b"Write_FF,Digital,PASS,Analog,FAIL\n"])
+        self.window._current_checks = ("Write_Read_Test",)
+        self.window._read_result(self.client, "PI5, Write_FF\n", "Write_FF")
+        self.assertEqual(self.client.sent, ["PI5, Write_FF\n"])
+        self.assertEqual(self.window._write_read_status, ("PASS", "FAIL"))
+        with tempfile.TemporaryDirectory() as directory:
+            output = self.window.save_register_measurement(Path(directory), 1, 2)
+            with output.open(newline="", encoding="utf-8-sig") as handle:
+                rows = list(csv.reader(handle))
+        self.assertIn(["Result", "", "PASS"], rows)
+        self.assertIn(["Result", "", "FAIL"], rows)
+
     def test_standalone_test_saves_after_sequence_completes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             self.window._work_dir = Path(directory)

@@ -39,6 +39,7 @@ from instruments.pxi4461 import read_roic_voltages
 _CLOCK_REPLY = re.compile(
     rb"(PCLK_Check|V_SYNC_Check|H_SYNC_Check),\s*(PASS|FAIL),\s*([0-9]+(?:\.[0-9]+)?)\s*(MHz|Hz)"
 )
+_WRITE_FF_REPLY = re.compile(rb"Write_FF,Digital,(PASS|FAIL),Analog,(PASS|FAIL)")
 _TRANSPARENT_LABEL = "background-color: transparent;"
 _BGR_TARGETS = ("0.5", "1", "2", "4")
 _STANDALONE_TIMEOUT_MS = 11_000
@@ -89,6 +90,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._pclk_frequency_mhz: str | None = None
         self._sync_frequencies_hz: dict[str, str] = {}
         self._dac_measurements: tuple[list[float], list[float]] | None = None
+        self._write_read_status: tuple[str, str] | None = None
         self._active_sequence: QPushButton | None = None
         self._command_buttons: list[QPushButton] = []
         self._clock_check_buttons: list[QPushButton] = []
@@ -656,6 +658,8 @@ class FunctionTestWindow(InstrumentPanelBase):
             self._bgr_voltages = [None] * 4
         if "DAC" in checks:
             self._dac_measurements = None
+        if "Write_Read_Test" in checks:
+            self._write_read_status = None
         for switch in self._test_switches.values():
             switch.setEnabled(False)
         for check in _REGISTER_READS:
@@ -672,6 +676,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             self._active_sequence.setToolTip(f"In progress: {check}")
             if check == "Write_Read_Test":
                 self._write_read_test()
+                return
             elif check == "BGR_Current":
                 self._check_bgr_current()
                 return
@@ -693,8 +698,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             self._finish_sequence(check, "")
 
     def _write_read_test(self) -> None:
-        """Placeholder for the future Write/read test TCP command and reply."""
-        pass
+        self._send_command("PI5, Write_FF\n")
 
     def _enable_operation(self) -> None:
         """Send EN_OP and wait for the server before enabling sync checks."""
@@ -734,7 +738,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             QMessageBox.warning(self, "TCP connection", "Server is not connected.")
             return
         check = command.partition(",")[2].strip()
-        if check in self._clock_rows or check in _REGISTER_READS or check == "EN_OP":
+        if check in self._clock_rows or check in _REGISTER_READS or check in ("EN_OP", "Write_FF"):
             if check == "EN_OP":
                 self._sync_checks_enabled = False
             for button in self._command_buttons:
@@ -773,6 +777,14 @@ class FunctionTestWindow(InstrumentPanelBase):
             while (remaining := deadline - monotonic()) > 0:
                 while b"\n" in self._reply_buffer:
                     line, _, self._reply_buffer = self._reply_buffer.partition(b"\n")
+                    if check == "Write_FF":
+                        reply = _WRITE_FF_REPLY.fullmatch(line.removesuffix(b"\r"))
+                        if reply is not None:
+                            self._read_finished.emit(
+                                check, reply[1].decode("ascii"), reply[2].decode("ascii"), ""
+                            )
+                            return
+                        continue
                     if check == "EN_OP":
                         reply = line.removesuffix(b"\r")
                         if reply == b"EN_OP":
@@ -861,6 +873,12 @@ class FunctionTestWindow(InstrumentPanelBase):
             self.enable_sync_button.setToolTip(error or "Operation enabled")
             if error and self._active_sequence is None:
                 QMessageBox.warning(self, "Enable Operation failed", error)
+        elif check == "Write_FF":
+            if not error:
+                self._write_read_status = (status, frequency)
+            self.start_button.setToolTip(
+                error or f"Write_FF: Digital {status}, Analog {frequency}"
+            )
         if self._active_sequence is not None:
             connected = self._tcp_client is not None and self._tcp_client.is_connected
             if not error and connected:
@@ -942,8 +960,10 @@ class FunctionTestWindow(InstrumentPanelBase):
                                      ("Read_Analog", "Analog Register")):
                     self._write_register_csv_section(writer, title, self._register_tables[check])
             if "Write_Read_Test" in self._current_checks:
-                for title in ("Digital Register W/R", "Analog Register W/R"):
+                for index, title in enumerate(("Digital Register W/R", "Analog Register W/R")):
                     self._write_register_csv_section(writer, title, None)
+                    if self._write_read_status is not None:
+                        writer.writerow(["Result", "", self._write_read_status[index]])
             if "V_SYNC_Check" in self._current_checks:
                 writer.writerow(["SYNC"])
                 writer.writerow(["Signal", "Frequency (Hz)"])
