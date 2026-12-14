@@ -1,15 +1,24 @@
-# Build WaferLevel.exe for the full wafer-level GUI (run from repo root or this folder).
+# Build WaferLevel.exe from a fresh Windows checkout.
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
 
 $Python = Join-Path $Root "venv\Scripts\python.exe"
-$Pip = Join-Path $Root "venv\Scripts\pip.exe"
 if (-not (Test-Path $Python)) {
-    Write-Error "venv not found. Create venv and install requirements.txt first."
+    if (Get-Command py -ErrorAction SilentlyContinue) {
+        & py -3 -m venv (Join-Path $Root "venv")
+    } else {
+        & python -m venv (Join-Path $Root "venv")
+    }
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $Python)) {
+        throw "Could not create venv. Install 64-bit Python 3 and retry."
+    }
 }
 
-& $Pip install -q -r requirements-build.txt
+& $Python -m pip install -r requirements.txt -r requirements-build.txt
+if ($LASTEXITCODE -ne 0) {
+    throw "Installing build dependencies failed."
+}
 & $Python -m PyInstaller packaging\waferlevel.spec --noconfirm --clean
 if ($LASTEXITCODE -ne 0) {
     Write-Error "PyInstaller exit code $LASTEXITCODE"
@@ -21,7 +30,9 @@ if (-not (Test-Path $Out)) {
     Write-Error "Build failed: WaferLevel.exe was not created."
 }
 
-Copy-Item (Join-Path $Root "prober_tcp_settings.json") (Join-Path $Dist "prober_tcp_settings.json") -Force
+if (Test-Path (Join-Path $Root "prober_tcp_settings.json")) {
+    Copy-Item (Join-Path $Root "prober_tcp_settings.json") (Join-Path $Dist "prober_tcp_settings.json") -Force
+}
 Copy-Item (Join-Path $Root "instruments\panels\dsa\Settings_DSA.toml") (Join-Path $Dist "Settings_DSA.toml") -Force
 
 Write-Host ""
