@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import os
+import tempfile
 import unittest
 from collections import deque
+from pathlib import Path
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QLabel, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QTableWidgetItem, QWidget
 
 from instruments.panels.function_test_window import FunctionTestWindow
 
@@ -83,6 +85,28 @@ class BgrMeasurementTest(unittest.TestCase):
             ["Write_Read_Test", "Enable_Operation", "V_SYNC_Check", "H_SYNC_Check",
              "BGR_Current", "DAC"],
         )
+
+    def test_sync_only_keeps_previous_register_map_visible(self) -> None:
+        table = self.window._register_tables["Read_Digital"]
+        table.setRowCount(1)
+        table.setItem(0, 0, QTableWidgetItem("0x01"))
+        for label, switch in self.window._test_switches.items():
+            switch.setChecked(label == "SYNC")
+        with patch.object(self.window, "_run_next_sequence_step"):
+            self.window.start_button.click()
+        self.assertEqual(table.item(0, 0).text(), "0x01")
+        with tempfile.TemporaryDirectory() as directory:
+            output = self.window.save_register_measurement(Path(directory), 1, 2)
+            self.assertNotIn("0x01", output.read_text(encoding="utf-8-sig"))
+
+    def test_register_read_clears_old_rows_before_new_read(self) -> None:
+        table = self.window._register_tables["Read_Digital"]
+        table.setRowCount(1)
+        for label, switch in self.window._test_switches.items():
+            switch.setChecked(label == "Register Read")
+        with patch.object(self.window, "_run_next_sequence_step"):
+            self.window.start_button.click()
+        self.assertEqual(table.rowCount(), 0)
 
     def test_automated_measurement_uses_the_selected_test_plan(self) -> None:
         for label, switch in self.window._test_switches.items():

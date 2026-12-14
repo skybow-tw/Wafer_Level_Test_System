@@ -84,6 +84,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._reply_buffer = b""
         self._clock_rows: dict[str, tuple[QLCDNumber, QLabel, QLabel]] = {}
         self._pending_checks: deque[str] = deque()
+        self._current_checks: tuple[str, ...] = ()
         self._active_sequence: QPushButton | None = None
         self._command_buttons: list[QPushButton] = []
         self._clock_check_buttons: list[QPushButton] = []
@@ -641,12 +642,14 @@ class FunctionTestWindow(InstrumentPanelBase):
         if not self.start_button.isEnabled() or self._active_sequence is not None:
             return
         self._active_sequence = self.start_button
+        self._current_checks = checks
         for switch in self._test_switches.values():
             switch.setEnabled(False)
         for check in _REGISTER_READS:
             self._register_passed[check] = None
-            self._set_indicator(self._register_indicators[check][0], None)
-            self._register_tables[check].setRowCount(0)
+            if check in checks:
+                self._set_indicator(self._register_indicators[check][0], None)
+                self._register_tables[check].setRowCount(0)
         self._pending_checks.extend(checks)
         self._run_next_sequence_step()
 
@@ -900,7 +903,7 @@ class FunctionTestWindow(InstrumentPanelBase):
                 table.horizontalHeaderItem(column).text()
                 for column in range(table.columnCount())
             )
-            for row in range(table.rowCount()):
+            for row in range(table.rowCount() if "Read_Digital" in self._current_checks else 0):
                 writer.writerow(
                     table.item(row, column).text() if table.item(row, column) else ""
                     for column in range(table.columnCount())
