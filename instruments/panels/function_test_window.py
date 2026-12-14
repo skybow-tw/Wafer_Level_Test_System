@@ -36,7 +36,7 @@ from instruments.panels.base import InstrumentPanelBase
 from instruments.pxi4461 import read_roic_voltages
 
 _CLOCK_REPLY = re.compile(
-    rb"(PCLK_Check|V_SYNC_Check|H_SYNC_Check),\s*(PASS|FAIL),\s*([0-9]+(?:\.[0-9]+)?)\s*Hz"
+    rb"(PCLK_Check|V_SYNC_Check|H_SYNC_Check),\s*(PASS|FAIL),\s*([0-9]+(?:\.[0-9]+)?)\s*(MHz|Hz)"
 )
 _TRANSPARENT_LABEL = "background-color: transparent;"
 _BGR_TARGETS = ("0.5", "1", "2", "4")
@@ -167,11 +167,11 @@ class FunctionTestWindow(InstrumentPanelBase):
             self._clock_check_buttons.append(button)
             display = QLCDNumber()
             display.setSmallDecimalPoint(True)
-            display.setDigitCount(7)
+            display.setDigitCount(5 if check == "PCLK_Check" else 7)
             display.setFixedSize(100, 32)
             display.setSegmentStyle(QLCDNumber.SegmentStyle.Flat)
-            display.display("00000.00")
-            unit = QLabel("Hz")
+            display.display("0.000" if check == "PCLK_Check" else "00000.00")
+            unit = QLabel("MHz" if check == "PCLK_Check" else "Hz")
             unit.setStyleSheet(f"{_TRANSPARENT_LABEL} font-size: 9pt;")
             lamp = QLabel()
             lamp.setFixedSize(24, 24)
@@ -772,7 +772,9 @@ class FunctionTestWindow(InstrumentPanelBase):
                                 deadline = monotonic() + 5
                         continue
                     reply = _CLOCK_REPLY.fullmatch(line.strip())
-                    if reply is not None and reply[1].decode("ascii") == check:
+                    expected_unit = b"MHz" if check == "PCLK_Check" else b"Hz"
+                    if (reply is not None and reply[1].decode("ascii") == check
+                            and reply[4] == expected_unit):
                         self._read_finished.emit(
                             check, reply[2].decode("ascii"), reply[3].decode("ascii"), ""
                         )
@@ -811,8 +813,11 @@ class FunctionTestWindow(InstrumentPanelBase):
     def _apply_read_result(self, check: str, status: str, frequency: str, error: str) -> None:
         if check in self._clock_rows:
             display, lamp, status_label = self._clock_rows[check]
-            display.setDigitCount(max(7, len(frequency.replace(".", ""))))
-            display.display(frequency or "--")
+            if check == "PCLK_Check":
+                display.display(f"{float(frequency):.3f}" if frequency else "--")
+            else:
+                display.setDigitCount(max(7, len(frequency.replace(".", ""))))
+                display.display(frequency or "--")
             status_label.setToolTip(error or status)
             self._set_indicator(lamp, not error and status == "PASS")
         elif check in _REGISTER_READS:

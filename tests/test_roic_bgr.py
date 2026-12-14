@@ -58,6 +58,21 @@ class BgrMeasurementTest(unittest.TestCase):
             ["PCLK_Check", "Read_Digital", "Read_Analog"],
         )
 
+    def test_pclk_reply_uses_mhz_and_three_decimal_places(self) -> None:
+        self.client.replies = deque([b"PCLK_Check,PASS,1.00MHz\n"])
+        received: list[tuple[str, str, str, str]] = []
+        self.window._read_finished.connect(
+            lambda check, status, frequency, error: received.append(
+                (check, status, frequency, error)
+            )
+        )
+        self.window._read_result(self.client, "PI5, PCLK_Check\n", "PCLK_Check")
+        self.assertEqual(received, [("PCLK_Check", "PASS", "1.00", "")])
+        display, _lamp, _status = self.window._clock_rows["PCLK_Check"]
+        self.assertEqual(display.value(), 1.0)
+        self.assertEqual(display.digitCount(), 5)
+        self.assertTrue(any(label.text() == "MHz" for label in self.window.findChildren(QLabel)))
+
     def test_selected_sync_and_analog_steps_keep_their_order(self) -> None:
         for label, switch in self.window._test_switches.items():
             switch.setChecked(label in ("Register Write/Read", "SYNC", "BGR_Current", "DAC"))
