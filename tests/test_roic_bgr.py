@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import csv
 import tempfile
 import unittest
 from collections import deque
@@ -107,6 +108,76 @@ class BgrMeasurementTest(unittest.TestCase):
         with patch.object(self.window, "_run_next_sequence_step"):
             self.window.start_button.click()
         self.assertEqual(table.rowCount(), 0)
+
+    def test_standalone_and_automated_csv_share_selected_layout(self) -> None:
+        self.window._current_checks = ("PCLK_Check", "Read_Digital", "Read_Analog")
+        self.window._pclk_frequency_mhz = "7.999"
+        for check, address in (("Read_Digital", "0x01"), ("Read_Analog", "0x02")):
+            table = self.window._register_tables[check]
+            table.setRowCount(1)
+            for column, value in enumerate((address, "0x00", "0xFF")):
+                table.setItem(0, column, QTableWidgetItem(value))
+        with tempfile.TemporaryDirectory() as directory:
+            self.window._work_dir = Path(directory)
+            standalone = self.window._save_standalone_test_result()
+            automated = self.window.save_register_measurement(Path(directory), 1, 2)
+            with standalone.open(newline="", encoding="utf-8-sig") as handle:
+                standalone_rows = list(csv.reader(handle))
+            with automated.open(newline="", encoding="utf-8-sig") as handle:
+                automated_rows = list(csv.reader(handle))
+        self.assertEqual(standalone_rows, automated_rows)
+        self.assertEqual(standalone_rows, [
+            ["PCLK= 7.999 MHz"],
+            ["Digital Register"], ["Address", "Default", "Read"],
+            ["0x01", "0x00", "0xFF"],
+            ["Analog Register"], ["Address", "Default", "Read"],
+            ["0x02", "0x00", "0xFF"],
+        ])
+
+    def test_selected_sync_bgr_dac_and_write_read_csv_sections(self) -> None:
+        self.window._current_checks = (
+            "Write_Read_Test", "Enable_Operation", "V_SYNC_Check", "H_SYNC_Check",
+            "BGR_Current", "DAC",
+        )
+        self.window._sync_frequencies_hz = {"V_SYNC_Check": "60", "H_SYNC_Check": "12000"}
+        self.window._bgr_voltages = [0.005, 0.01, 0.02, 0.04]
+        self.window._dac_measurements = ([0.8, 2.2, 1.47], [0.9, 2.3, 1.57])
+        with tempfile.TemporaryDirectory() as directory:
+            output = self.window.save_register_measurement(Path(directory), 1, 2)
+            with output.open(newline="", encoding="utf-8-sig") as handle:
+                rows = list(csv.reader(handle))
+        self.assertEqual(rows[:4], [
+            ["Digital Register W/R"], ["Address", "Default", "Read"],
+            ["Analog Register W/R"], ["Address", "Default", "Read"],
+        ])
+        self.assertIn(["V_SYNC_Check", "60"], rows)
+        self.assertIn(["H_SYNC_Check", "12000"], rows)
+        self.assertIn(["0.5", "0.005", "0.500"], rows)
+        self.assertIn(["VL", "0.800", "0.900"], rows)
+        self.assertIn(["VREF", "1.470", "1.570"], rows)
+
+    def test_standalone_test_saves_after_sequence_completes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            self.window._work_dir = Path(directory)
+            self.window._standalone = True
+            self.window._active_sequence = self.window.start_button
+            self.window._current_checks = ("PCLK_Check",)
+            self.window._pclk_frequency_mhz = "7.999"
+            self.window._finish_sequence("PCLK_Check", "")
+            saved = list(Path(directory).glob("00_Datalog/*/ROIC_Test_*.csv"))
+            self.window._standalone = False
+        self.assertEqual(len(saved), 1)
+
+    def test_standalone_test_does_not_save_after_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            self.window._work_dir = Path(directory)
+            self.window._standalone = True
+            self.window._active_sequence = self.window.start_button
+            self.window._current_checks = ("PCLK_Check",)
+            self.window._finish_sequence("PCLK_Check", "Timeout")
+            saved = list(Path(directory).glob("00_Datalog/*/ROIC_Test_*.csv"))
+            self.window._standalone = False
+        self.assertEqual(saved, [])
 
     def test_automated_measurement_uses_the_selected_test_plan(self) -> None:
         for label, switch in self.window._test_switches.items():

@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from bolometer_asic_tcp_settings import BolometerAsicTcpSettingsStore
+from datalog import ensure_default_date_dir
 from instruments.bmt_tcp import BmtTcpClient
 from instruments.panels.base import InstrumentPanelBase
 from instruments.pxi4461 import read_roic_voltages
@@ -85,6 +86,9 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._clock_rows: dict[str, tuple[QLCDNumber, QLabel, QLabel]] = {}
         self._pending_checks: deque[str] = deque()
         self._current_checks: tuple[str, ...] = ()
+        self._pclk_frequency_mhz: str | None = None
+        self._sync_frequencies_hz: dict[str, str] = {}
+        self._dac_measurements: tuple[list[float], list[float]] | None = None
         self._active_sequence: QPushButton | None = None
         self._command_buttons: list[QPushButton] = []
         self._clock_check_buttons: list[QPushButton] = []
@@ -589,6 +593,7 @@ class FunctionTestWindow(InstrumentPanelBase):
     def _apply_dac_result(self, values: tuple[list[float], list[float]], error: str) -> None:
         self._analog_reading = False
         if not error:
+            self._dac_measurements = values
             for displays, readings in zip(self._dac_voltage_displays, values):
                 for display, value in zip(displays, readings):
                     display.display(f"{value:.3f}")
@@ -643,6 +648,14 @@ class FunctionTestWindow(InstrumentPanelBase):
             return
         self._active_sequence = self.start_button
         self._current_checks = checks
+        if "PCLK_Check" in checks:
+            self._pclk_frequency_mhz = None
+        if "V_SYNC_Check" in checks:
+            self._sync_frequencies_hz.clear()
+        if "BGR_Current" in checks:
+            self._bgr_voltages = [None] * 4
+        if "DAC" in checks:
+            self._dac_measurements = None
         for switch in self._test_switches.values():
             switch.setEnabled(False)
         for check in _REGISTER_READS:
@@ -694,6 +707,13 @@ class FunctionTestWindow(InstrumentPanelBase):
         if button is not None:
             button.setToolTip(f"Stopped at {check}: {error}" if error else "Sequence complete.")
         self._update_command_buttons()
+        if self._standalone and not self._automated_measurement and not error:
+            try:
+                output_path = self._save_standalone_test_result()
+            except OSError as exc:
+                QMessageBox.warning(self, "Save test result failed", str(exc))
+            else:
+                self.statusBar().showMessage(f"Saved: {output_path}")
         if self._automated_measurement:
             self._automated_measurement = False
             if error:
@@ -817,8 +837,12 @@ class FunctionTestWindow(InstrumentPanelBase):
         if check in self._clock_rows:
             display, lamp, status_label = self._clock_rows[check]
             if check == "PCLK_Check":
+                if not error and frequency:
+                    self._pclk_frequency_mhz = frequency
                 display.display(f"{float(frequency):.3f}" if frequency else "--")
             else:
+                if not error and frequency:
+                    self._sync_frequencies_hz[check] = frequency
                 display.setDigitCount(max(7, len(frequency.replace(".", ""))))
                 display.display(frequency or "--")
             status_label.setToolTip(error or status)
@@ -894,18 +918,67 @@ class FunctionTestWindow(InstrumentPanelBase):
         return all(passed is not False for passed in self._register_passed.values())
 
     def save_register_measurement(self, session_dir: Path, die_x: int, die_y: int) -> Path:
-        """Save all three displayed columns of the digital register table."""
-        table = self._register_tables["Read_Digital"]
+        """Save the selected ROIC results for one automated die."""
         output_path = session_dir / f"X{die_x}_Y{die_y}_ROIC.csv"
-        with output_path.open("w", newline="", encoding="utf-8-sig") as handle:
-            writer = csv.writer(handle)
-            writer.writerow(
-                table.horizontalHeaderItem(column).text()
-                for column in range(table.columnCount())
-            )
-            for row in range(table.rowCount() if "Read_Digital" in self._current_checks else 0):
-                writer.writerow(
-                    table.item(row, column).text() if table.item(row, column) else ""
-                    for column in range(table.columnCount())
-                )
+        self._write_selected_test_csv(output_path, mode="w")
         return output_path
+
+    def _save_standalone_test_result(self) -> Path:
+        """Save the selected standalone PCLK and register results as one CSV."""
+        session_dir = ensure_default_date_dir(self._work_dir or Path.cwd())
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        output_path = session_dir / f"ROIC_Test_{timestamp}.csv"
+        self._write_selected_test_csv(output_path, mode="x")
+        return output_path
+
+    def _write_selected_test_csv(self, output_path: Path, *, mode: str) -> None:
+        """Write the same selected-result layout for standalone and wafer runs."""
+        with output_path.open(mode, newline="", encoding="utf-8-sig") as handle:
+            writer = csv.writer(handle)
+            if "PCLK_Check" in self._current_checks and self._pclk_frequency_mhz is not None:
+                writer.writerow([f"PCLK= {float(self._pclk_frequency_mhz):.3f} MHz"])
+            if "Read_Digital" in self._current_checks:
+                for check, title in (("Read_Digital", "Digital Register"),
+                                     ("Read_Analog", "Analog Register")):
+                    self._write_register_csv_section(writer, title, self._register_tables[check])
+            if "Write_Read_Test" in self._current_checks:
+                for title in ("Digital Register W/R", "Analog Register W/R"):
+                    self._write_register_csv_section(writer, title, None)
+            if "V_SYNC_Check" in self._current_checks:
+                writer.writerow(["SYNC"])
+                writer.writerow(["Signal", "Frequency (Hz)"])
+                for check in ("V_SYNC_Check", "H_SYNC_Check"):
+                    writer.writerow([check, self._sync_frequencies_hz.get(check, "")])
+            if "BGR_Current" in self._current_checks:
+                writer.writerow(["BGR_Current"])
+                writer.writerow(["Target (uA)", "Voltage (V)", "Current (uA)"])
+                resistance = self._bgr_resistance_combo.currentData()
+                for target, voltage in zip(_BGR_TARGETS, self._bgr_voltages):
+                    current = voltage * 1_000_000 / resistance if voltage is not None and resistance else None
+                    writer.writerow([
+                        target,
+                        f"{voltage:.3f}" if voltage is not None else "",
+                        f"{current:.3f}" if current is not None else "",
+                    ])
+            if "DAC" in self._current_checks:
+                writer.writerow(["DAC"])
+                writer.writerow(["Channel", "0x00 (V)", "0xFF (V)"])
+                first, second = self._dac_measurements or ([], [])
+                for index, channel in enumerate(("VL", "VH", "VREF")):
+                    writer.writerow([
+                        channel,
+                        f"{first[index]:.3f}" if len(first) > index else "",
+                        f"{second[index]:.3f}" if len(second) > index else "",
+                    ])
+
+    @staticmethod
+    def _write_register_csv_section(writer, title: str, table: QTableWidget | None) -> None:
+        writer.writerow([title])
+        writer.writerow(["Address", "Default", "Read"])
+        if table is None:
+            return
+        for row in range(table.rowCount()):
+            writer.writerow(
+                table.item(row, column).text() if table.item(row, column) else ""
+                for column in range(3)
+            )
