@@ -49,7 +49,7 @@ _REGISTER_READS = {
 _TEST_OPTIONS = (
     ("PCLK", ("PCLK_Check",)),
     ("Register Read", ("Read_Digital", "Read_Analog")),
-    ("Register Write/Read", ("Write_Read_Test",)),
+    ("Register W/R", ("Write_Read_Test",)),
     ("SYNC", ("Enable_Operation", "V_SYNC_Check", "H_SYNC_Check")),
     ("BGR_Current", ("BGR_Current",)),
     ("DAC", ("DAC",)),

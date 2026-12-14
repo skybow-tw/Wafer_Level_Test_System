@@ -77,7 +77,7 @@ class BgrMeasurementTest(unittest.TestCase):
 
     def test_selected_sync_and_analog_steps_keep_their_order(self) -> None:
         for label, switch in self.window._test_switches.items():
-            switch.setChecked(label in ("Register Write/Read", "SYNC", "BGR_Current", "DAC"))
+            switch.setChecked(label in ("Register W/R", "SYNC", "BGR_Current", "DAC"))
         with patch.object(self.window, "_run_next_sequence_step"):
             self.window.start_button.click()
         self.assertEqual(
