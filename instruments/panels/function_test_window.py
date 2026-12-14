@@ -50,8 +50,9 @@ _REGISTER_READS = {
 }
 _TEST_OPTIONS = (
     ("PCLK", ("PCLK_Check",)),
-    ("Register Read", ("Read_Digital", "Read_Analog")),
-    ("Register W/R", ("Write_Read_Test",)),
+    ("Reg. Read", ("Read_Digital", "Read_Analog")),
+    ("Reg. W/R 0xFF", ("Write_FF",)),
+    ("Reg. W/R 0x00", ("Write_00",)),
     ("SYNC", ("Enable_Operation", "V_SYNC_Check", "H_SYNC_Check")),
     ("BGR_Current", ("BGR_Current",)),
     ("DAC", ("DAC",)),
@@ -61,7 +62,7 @@ _TEST_OPTIONS = (
 class FunctionTestWindow(InstrumentPanelBase):
     _read_finished = Signal(str, str, str, str)
     _register_received = Signal(str, str, str, str, bool)
-    _write_read_row_received = Signal(str, str, str, str, bool)
+    _write_read_row_received = Signal(str, str, str, str, str, bool)
     _bgr_voltage_received = Signal(int, float)
     _bgr_finished = Signal(str)
     _dac_finished = Signal(object, str)
@@ -91,10 +92,8 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._pclk_frequency_mhz: str | None = None
         self._sync_frequencies_hz: dict[str, str] = {}
         self._dac_measurements: tuple[list[float], list[float]] | None = None
-        self._write_read_status: tuple[str, str] | None = None
-        self._write_read_rows: dict[str, list[tuple[str, str, str]]] = {
-            "Reg_Dig": [], "Reg_Ana": [],
-        }
+        self._write_read_status: dict[str, tuple[str, str]] = {}
+        self._write_read_rows: dict[str, dict[str, list[tuple[str, str, str]]]] = {}
         self._read_register_snapshot: dict[str, list[tuple[str, str, str]]] | None = None
         self._active_sequence: QPushButton | None = None
         self._command_buttons: list[QPushButton] = []
@@ -140,7 +139,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             caption.setStyleSheet(_TRANSPARENT_LABEL)
             switch = QPushButton()
             switch.setCheckable(True)
-            switch.setChecked(label in ("PCLK", "Register Read"))
+            switch.setChecked(label in ("PCLK", "Reg. Read"))
             switch.setFixedSize(52, 24)
             switch.setStyleSheet(
                 "QPushButton { border-radius: 12px; background: #888; color: white; }"
@@ -656,6 +655,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             return
         self._active_sequence = self.start_button
         self._current_checks = checks
+        self._read_register_snapshot = None
         if "PCLK_Check" in checks:
             self._pclk_frequency_mhz = None
         if "V_SYNC_Check" in checks:
@@ -664,9 +664,9 @@ class FunctionTestWindow(InstrumentPanelBase):
             self._bgr_voltages = [None] * 4
         if "DAC" in checks:
             self._dac_measurements = None
-        if "Write_Read_Test" in checks:
-            self._write_read_status = None
-            self._read_register_snapshot = None
+        if any(check in checks for check in ("Write_FF", "Write_00")):
+            self._write_read_status = {}
+            self._write_read_rows = {}
         for switch in self._test_switches.values():
             switch.setEnabled(False)
         for check in _REGISTER_READS:
@@ -681,8 +681,8 @@ class FunctionTestWindow(InstrumentPanelBase):
         while self._pending_checks:
             check = self._pending_checks.popleft()
             self._active_sequence.setToolTip(f"In progress: {check}")
-            if check == "Write_Read_Test":
-                self._write_read_test()
+            if check in ("Write_FF", "Write_00"):
+                self._write_read_test(check)
                 return
             elif check == "BGR_Current":
                 self._check_bgr_current()
@@ -704,16 +704,16 @@ class FunctionTestWindow(InstrumentPanelBase):
         else:
             self._finish_sequence(check, "")
 
-    def _write_read_test(self) -> None:
-        if "Read_Digital" in self._current_checks:
+    def _write_read_test(self, check: str) -> None:
+        if "Read_Digital" in self._current_checks and self._read_register_snapshot is None:
             self._read_register_snapshot = {
                 check: self._table_rows(table)
                 for check, table in self._register_tables.items()
             }
-        self._write_read_rows = {"Reg_Dig": [], "Reg_Ana": []}
+        self._write_read_rows[check] = {"Reg_Dig": [], "Reg_Ana": []}
         for table in self._register_tables.values():
             table.setRowCount(0)
-        self._send_command("PI5, Write_FF\n")
+        self._send_command(f"PI5, {check}\n")
 
     def _enable_operation(self) -> None:
         """Send EN_OP and wait for the server before enabling sync checks."""
@@ -806,7 +806,7 @@ class FunctionTestWindow(InstrumentPanelBase):
                         if (len(fields) == 5 and fields[0] in ("Reg_Dig", "Reg_Ana")
                                 and fields[4].casefold() in ("ok", "fail")):
                             self._write_read_row_received.emit(
-                                fields[0], fields[1], fields[2], fields[3], fields[4].casefold() == "fail"
+                                check, fields[0], fields[1], fields[2], fields[3], fields[4].casefold() == "fail"
                             )
                             deadline = monotonic() + 5
                         continue
@@ -869,11 +869,11 @@ class FunctionTestWindow(InstrumentPanelBase):
                 item.setBackground(QColor("#F44336"))
             table.setItem(row, column, item)
 
-    @Slot(str, str, str, str, bool)
+    @Slot(str, str, str, str, str, bool)
     def _append_write_read_row(
-        self, prefix: str, address: str, default: str, actual: str, failed: bool
+        self, command: str, prefix: str, address: str, default: str, actual: str, failed: bool
     ) -> None:
-        self._write_read_rows[prefix].append((address, default, actual))
+        self._write_read_rows[command][prefix].append((address, default, actual))
         check = "Read_Digital" if prefix == "Reg_Dig" else "Read_Analog"
         table = self._register_tables[check]
         row = table.rowCount()
@@ -914,11 +914,11 @@ class FunctionTestWindow(InstrumentPanelBase):
             self.enable_sync_button.setToolTip(error or "Operation enabled")
             if error and self._active_sequence is None:
                 QMessageBox.warning(self, "Enable Operation failed", error)
-        elif check == "Write_FF":
+        elif check in ("Write_FF", "Write_00"):
             if not error:
-                self._write_read_status = (status, frequency)
+                self._write_read_status[check] = (status, frequency)
             self.start_button.setToolTip(
-                error or f"Write_FF: Digital {status}, Analog {frequency}"
+                error or f"{check}: Digital {status}, Analog {frequency}"
             )
         if self._active_sequence is not None:
             connected = self._tcp_client is not None and self._tcp_client.is_connected
@@ -1003,14 +1003,16 @@ class FunctionTestWindow(InstrumentPanelBase):
                             if self._read_register_snapshot is not None
                             else self._table_rows(self._register_tables[check]))
                     self._write_register_csv_section(writer, title, rows)
-            if "Write_Read_Test" in self._current_checks:
-                for index, (title, prefix) in enumerate((
-                    ("Digital Register W/R", "Reg_Dig"),
-                    ("Analog Register W/R", "Reg_Ana"),
-                )):
-                    self._write_register_csv_section(writer, title, self._write_read_rows[prefix])
-                    if self._write_read_status is not None:
-                        writer.writerow(["Result", "", self._write_read_status[index]])
+            for command, suffix in (("Write_FF", "0xFF"), ("Write_00", "0x00")):
+                if command in self._current_checks:
+                    command_rows = self._write_read_rows.get(command, {})
+                    for index, (title, prefix) in enumerate((
+                        (f"Digital Register W/R {suffix}", "Reg_Dig"),
+                        (f"Analog Register W/R {suffix}", "Reg_Ana"),
+                    )):
+                        self._write_register_csv_section(writer, title, command_rows.get(prefix, []))
+                        if command in self._write_read_status:
+                            writer.writerow(["Result", "", self._write_read_status[command][index]])
             if "V_SYNC_Check" in self._current_checks:
                 writer.writerow(["SYNC"])
                 writer.writerow(["Signal", "Frequency (Hz)"])

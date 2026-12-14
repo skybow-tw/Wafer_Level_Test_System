@@ -52,7 +52,7 @@ class BgrMeasurementTest(unittest.TestCase):
     def test_test_switches_default_to_pclk_and_register_reads(self) -> None:
         self.assertEqual(
             [label for label, switch in self.window._test_switches.items() if switch.isChecked()],
-            ["PCLK", "Register Read"],
+            ["PCLK", "Reg. Read"],
         )
         with patch.object(self.window, "_run_next_sequence_step"):
             self.window.start_button.click()
@@ -78,12 +78,12 @@ class BgrMeasurementTest(unittest.TestCase):
 
     def test_selected_sync_and_analog_steps_keep_their_order(self) -> None:
         for label, switch in self.window._test_switches.items():
-            switch.setChecked(label in ("Register W/R", "SYNC", "BGR_Current", "DAC"))
+            switch.setChecked(label in ("Reg. W/R 0xFF", "Reg. W/R 0x00", "SYNC", "BGR_Current", "DAC"))
         with patch.object(self.window, "_run_next_sequence_step"):
             self.window.start_button.click()
         self.assertEqual(
             list(self.window._pending_checks),
-            ["Write_Read_Test", "Enable_Operation", "V_SYNC_Check", "H_SYNC_Check",
+            ["Write_FF", "Write_00", "Enable_Operation", "V_SYNC_Check", "H_SYNC_Check",
              "BGR_Current", "DAC"],
         )
 
@@ -104,7 +104,7 @@ class BgrMeasurementTest(unittest.TestCase):
         table = self.window._register_tables["Read_Digital"]
         table.setRowCount(1)
         for label, switch in self.window._test_switches.items():
-            switch.setChecked(label == "Register Read")
+            switch.setChecked(label == "Reg. Read")
         with patch.object(self.window, "_run_next_sequence_step"):
             self.window.start_button.click()
         self.assertEqual(table.rowCount(), 0)
@@ -136,7 +136,7 @@ class BgrMeasurementTest(unittest.TestCase):
 
     def test_selected_sync_bgr_dac_and_write_read_csv_sections(self) -> None:
         self.window._current_checks = (
-            "Write_Read_Test", "Enable_Operation", "V_SYNC_Check", "H_SYNC_Check",
+            "Write_FF", "Enable_Operation", "V_SYNC_Check", "H_SYNC_Check",
             "BGR_Current", "DAC",
         )
         self.window._sync_frequencies_hz = {"V_SYNC_Check": "60", "H_SYNC_Check": "12000"}
@@ -147,8 +147,8 @@ class BgrMeasurementTest(unittest.TestCase):
             with output.open(newline="", encoding="utf-8-sig") as handle:
                 rows = list(csv.reader(handle))
         self.assertEqual(rows[:4], [
-            ["Digital Register W/R"], ["Address", "Default", "Read"],
-            ["Analog Register W/R"], ["Address", "Default", "Read"],
+            ["Digital Register W/R 0xFF"], ["Address", "Default", "Read"],
+            ["Analog Register W/R 0xFF"], ["Address", "Default", "Read"],
         ])
         self.assertIn(["V_SYNC_Check", "60"], rows)
         self.assertIn(["H_SYNC_Check", "12000"], rows)
@@ -162,10 +162,11 @@ class BgrMeasurementTest(unittest.TestCase):
             b"Write_FF,Digital,PASS,Analog,FAIL\n",
             b"Reg_Tx_OK\n",
         ])
-        self.window._current_checks = ("Write_Read_Test",)
+        self.window._current_checks = ("Write_FF",)
+        self.window._write_read_rows["Write_FF"] = {"Reg_Dig": [], "Reg_Ana": []}
         self.window._read_result(self.client, "PI5, Write_FF\n", "Write_FF")
         self.assertEqual(self.client.sent, ["PI5, Write_FF\n"])
-        self.assertEqual(self.window._write_read_status, ("PASS", "FAIL"))
+        self.assertEqual(self.window._write_read_status["Write_FF"], ("PASS", "FAIL"))
         self.assertEqual(self.window._register_tables["Read_Digital"].item(0, 0).text(), "0x00")
         self.assertEqual(self.window._register_tables["Read_Analog"].item(0, 2).text(), "0x06")
         with tempfile.TemporaryDirectory() as directory:
@@ -176,6 +177,41 @@ class BgrMeasurementTest(unittest.TestCase):
         self.assertIn(["Result", "", "FAIL"], rows)
         self.assertIn(["0x00", "0x53", "0x53"], rows)
         self.assertIn(["0x00", "0x07", "0x06"], rows)
+
+    def test_write_00_keeps_separate_rows_and_csv_section(self) -> None:
+        self.window._current_checks = ("Write_FF", "Write_00")
+        self.window._write_read_rows = {
+            "Write_FF": {"Reg_Dig": [("0x01", "0xFF", "0xFF")], "Reg_Ana": []},
+            "Write_00": {"Reg_Dig": [], "Reg_Ana": []},
+        }
+        self.client.replies = deque([
+            b"Reg_Dig,0x01,0x00,0x00,OK\nReg_Ana,0x02,0x00,0x00,OK\n",
+            b"Write_00,Digital,PASS,Analog,PASS\n",
+            b"Reg_Tx_OK\n",
+        ])
+        self.window._read_result(self.client, "PI5, Write_00\n", "Write_00")
+        self.assertEqual(self.client.sent, ["PI5, Write_00\n"])
+        self.assertEqual(self.window._write_read_status["Write_00"], ("PASS", "PASS"))
+        with tempfile.TemporaryDirectory() as directory:
+            output = self.window.save_register_measurement(Path(directory), 1, 2)
+            with output.open(newline="", encoding="utf-8-sig") as handle:
+                rows = list(csv.reader(handle))
+        self.assertIn(["Digital Register W/R 0xFF"], rows)
+        self.assertIn(["Digital Register W/R 0x00"], rows)
+        self.assertIn(["0x01", "0xFF", "0xFF"], rows)
+        self.assertIn(["0x01", "0x00", "0x00"], rows)
+
+    def test_register_read_snapshot_survives_both_write_modes(self) -> None:
+        self.window._current_checks = ("Read_Digital", "Read_Analog", "Write_FF", "Write_00")
+        table = self.window._register_tables["Read_Digital"]
+        table.setRowCount(1)
+        table.setItem(0, 0, QTableWidgetItem("0x53"))
+        with patch.object(self.window, "_send_command") as send:
+            self.window._write_read_test("Write_FF")
+            self.window._write_read_test("Write_00")
+        self.assertEqual(send.call_args_list[0].args, ("PI5, Write_FF\n",))
+        self.assertEqual(send.call_args_list[1].args, ("PI5, Write_00\n",))
+        self.assertEqual(self.window._read_register_snapshot["Read_Digital"][0][0], "0x53")
 
     def test_standalone_test_saves_after_sequence_completes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -211,6 +247,46 @@ class BgrMeasurementTest(unittest.TestCase):
             ["PCLK_Check", "Enable_Operation", "V_SYNC_Check", "H_SYNC_Check", "DAC"],
         )
         self.assertEqual(self.window.get_statistics_report_values(), ("N/A", "N/A"))
+
+    def test_test_and_automated_start_select_both_write_commands(self) -> None:
+        for label, switch in self.window._test_switches.items():
+            switch.setChecked(label in ("Reg. W/R 0xFF", "Reg. W/R 0x00"))
+        with patch.object(self.window, "_run_next_sequence_step"):
+            self.window.start_button.click()
+        self.assertEqual(list(self.window._pending_checks), ["Write_FF", "Write_00"])
+        self.window._active_sequence = None
+        self.window._pending_checks.clear()
+        self.window._update_command_buttons()
+        with patch.object(self.window, "_run_next_sequence_step"):
+            self.assertTrue(self.window.start_measurement(automated=True))
+        self.assertEqual(list(self.window._pending_checks), ["Write_FF", "Write_00"])
+
+    def test_standalone_test_runs_both_write_commands_and_saves(self) -> None:
+        class ImmediateThread:
+            def __init__(self, target, args=(), daemon=False):
+                self.target, self.args = target, args
+
+            def start(self):
+                self.target(*self.args)
+
+        for label, switch in self.window._test_switches.items():
+            switch.setChecked(label in ("Reg. W/R 0xFF", "Reg. W/R 0x00"))
+        self.client.replies = deque([
+            b"Reg_Dig,0x01,0xFF,0xFF,OK\nWrite_FF,Digital,PASS,Analog,PASS\nReg_Tx_OK\n",
+            b"Reg_Ana,0x02,0x00,0x00,OK\nWrite_00,Digital,PASS,Analog,PASS\nReg_Tx_OK\n",
+        ])
+        with tempfile.TemporaryDirectory() as directory:
+            self.window._work_dir = Path(directory)
+            self.window._standalone = True
+            with patch("instruments.panels.function_test_window.Thread", ImmediateThread):
+                self.window.start_button.click()
+            saved = list(Path(directory).glob("00_Datalog/*/ROIC_Test_*.csv"))
+            with saved[0].open(newline="", encoding="utf-8-sig") as handle:
+                rows = list(csv.reader(handle))
+            self.window._standalone = False
+        self.assertEqual(self.client.sent, ["PI5, Write_FF\n", "PI5, Write_00\n"])
+        self.assertIn(["0x01", "0xFF", "0xFF"], rows)
+        self.assertIn(["0x02", "0x00", "0x00"], rows)
 
     def test_automated_measurement_requires_a_selected_test(self) -> None:
         for switch in self.window._test_switches.values():
