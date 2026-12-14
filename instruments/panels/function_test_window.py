@@ -625,12 +625,15 @@ class FunctionTestWindow(InstrumentPanelBase):
             else:
                 button.setEnabled(connected)
 
-    def _start_selected_tests(self) -> None:
-        checks = tuple(
+    def _selected_test_checks(self) -> tuple[str, ...]:
+        return tuple(
             step for label, steps in _TEST_OPTIONS
             if self._test_switches[label].isChecked()
             for step in steps
         )
+
+    def _start_selected_tests(self) -> None:
+        checks = self._selected_test_checks()
         if checks:
             self._start_sequence(checks)
 
@@ -641,9 +644,9 @@ class FunctionTestWindow(InstrumentPanelBase):
         for switch in self._test_switches.values():
             switch.setEnabled(False)
         for check in _REGISTER_READS:
-            if check in checks:
-                self._register_passed[check] = None
-                self._set_indicator(self._register_indicators[check][0], None)
+            self._register_passed[check] = None
+            self._set_indicator(self._register_indicators[check][0], None)
+            self._register_tables[check].setRowCount(0)
         self._pending_checks.extend(checks)
         self._run_next_sequence_step()
 
@@ -847,8 +850,11 @@ class FunctionTestWindow(InstrumentPanelBase):
             return False
         if not self.start_button.isEnabled():
             return False
+        checks = self._selected_test_checks()
+        if not checks:
+            return False
         self._automated_measurement = True
-        self._start_sequence(tuple(_REGISTER_READS))
+        self._start_sequence(checks)
         return True
 
     @property
@@ -868,12 +874,16 @@ class FunctionTestWindow(InstrumentPanelBase):
 
     def get_statistics_report_values(self) -> tuple[str, str]:
         return (
-            "PASS" if self._register_passed["Read_Digital"] else "fail",
-            "PASS" if self._register_passed["Read_Analog"] else "fail",
+            self._register_report_value("Read_Digital"),
+            self._register_report_value("Read_Analog"),
         )
 
+    def _register_report_value(self, check: str) -> str:
+        passed = self._register_passed[check]
+        return "N/A" if passed is None else ("PASS" if passed else "fail")
+
     def register_measurement_passed(self) -> bool:
-        return all(self._register_passed.values())
+        return all(passed is not False for passed in self._register_passed.values())
 
     def save_register_measurement(self, session_dir: Path, die_x: int, die_y: int) -> Path:
         """Save all three displayed columns of the digital register table."""

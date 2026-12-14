@@ -69,13 +69,22 @@ class BgrMeasurementTest(unittest.TestCase):
              "BGR_Current", "DAC"],
         )
 
-    def test_automated_measurement_keeps_register_reads_independent_of_switches(self) -> None:
-        for switch in self.window._test_switches.values():
-            switch.setChecked(False)
+    def test_automated_measurement_uses_the_selected_test_plan(self) -> None:
+        for label, switch in self.window._test_switches.items():
+            switch.setChecked(label in ("PCLK", "SYNC", "DAC"))
         with patch.object(self.window, "_run_next_sequence_step"):
             started = self.window.start_measurement(automated=True)
         self.assertTrue(started)
-        self.assertEqual(list(self.window._pending_checks), ["Read_Digital", "Read_Analog"])
+        self.assertEqual(
+            list(self.window._pending_checks),
+            ["PCLK_Check", "Enable_Operation", "V_SYNC_Check", "H_SYNC_Check", "DAC"],
+        )
+        self.assertEqual(self.window.get_statistics_report_values(), ("N/A", "N/A"))
+
+    def test_automated_measurement_requires_a_selected_test(self) -> None:
+        for switch in self.window._test_switches.values():
+            switch.setChecked(False)
+        self.assertFalse(self.window.start_measurement(automated=True))
 
     def test_sync_waits_for_enable_ack_before_checks(self) -> None:
         for label, switch in self.window._test_switches.items():
