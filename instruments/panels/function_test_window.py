@@ -147,9 +147,9 @@ class FunctionTestWindow(InstrumentPanelBase):
         sync_layout = QGridLayout(sync_group)
         self._sync_checks_enabled = False
         self._sync_check_buttons: list[QPushButton] = []
-        self.enable_sync_button = QPushButton("Enable")
+        self.enable_sync_button = QPushButton("Enable\nOperation")
         self.enable_sync_button.setFixedSize(130, 30)
-        self.enable_sync_button.clicked.connect(self._enable_sync_checks)
+        self.enable_sync_button.clicked.connect(self._enable_operation)
         sync_layout.addWidget(self.enable_sync_button, 0, 0)
         for index, (name, check) in enumerate((
             ("Check PCLK", "PCLK_Check"),
@@ -644,7 +644,9 @@ class FunctionTestWindow(InstrumentPanelBase):
             if check == "Write_Read_Test":
                 self._write_read_test()
             elif check == "Enable_Operation":
-                self._enable_operation()
+                if not self._enable_operation():
+                    self._finish_sequence(check, "TCP command failed")
+                    return
             else:
                 self._send_command(f"PI5, {check}\n")
                 return
@@ -654,9 +656,19 @@ class FunctionTestWindow(InstrumentPanelBase):
         """Placeholder for the future Write/read test TCP command and reply."""
         pass
 
-    def _enable_operation(self) -> None:
-        """Placeholder for the future Enable operation TCP command and reply."""
-        pass
+    def _enable_operation(self) -> bool:
+        """Send the operation enable command and unlock sync checks on success."""
+        client = self._tcp_client
+        if client is None or not client.is_connected:
+            QMessageBox.warning(self, "TCP connection", "Server is not connected.")
+            return False
+        try:
+            client.send("PI5, EN_OP\n")
+        except (OSError, RuntimeError) as exc:
+            QMessageBox.warning(self, "TCP command failed", str(exc))
+            return False
+        self._enable_sync_checks()
+        return True
 
     def _finish_sequence(self, check: str, error: str) -> None:
         button = self._active_sequence
