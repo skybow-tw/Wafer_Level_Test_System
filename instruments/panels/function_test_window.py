@@ -591,10 +591,6 @@ class FunctionTestWindow(InstrumentPanelBase):
             for display, value in zip(displays, readings):
                 display.display(f"{value:.3f}")
 
-    def _enable_sync_checks(self) -> None:
-        self._sync_checks_enabled = True
-        self._update_command_buttons()
-
     def _update_command_buttons(self) -> None:
         if self._analog_reading:
             return
@@ -644,9 +640,8 @@ class FunctionTestWindow(InstrumentPanelBase):
             if check == "Write_Read_Test":
                 self._write_read_test()
             elif check == "Enable_Operation":
-                if not self._enable_operation():
-                    self._finish_sequence(check, "TCP command failed")
-                    return
+                self._enable_operation()
+                return
             else:
                 self._send_command(f"PI5, {check}\n")
                 return
@@ -656,19 +651,9 @@ class FunctionTestWindow(InstrumentPanelBase):
         """Placeholder for the future Write/read test TCP command and reply."""
         pass
 
-    def _enable_operation(self) -> bool:
-        """Send the operation enable command and unlock sync checks on success."""
-        client = self._tcp_client
-        if client is None or not client.is_connected:
-            QMessageBox.warning(self, "TCP connection", "Server is not connected.")
-            return False
-        try:
-            client.send("PI5, EN_OP\n")
-        except (OSError, RuntimeError) as exc:
-            QMessageBox.warning(self, "TCP command failed", str(exc))
-            return False
-        self._enable_sync_checks()
-        return True
+    def _enable_operation(self) -> None:
+        """Send EN_OP and wait for the server before enabling sync checks."""
+        self._send_command("PI5, EN_OP\n")
 
     def _finish_sequence(self, check: str, error: str) -> None:
         button = self._active_sequence
@@ -697,7 +682,9 @@ class FunctionTestWindow(InstrumentPanelBase):
             QMessageBox.warning(self, "TCP connection", "Server is not connected.")
             return
         check = command.partition(",")[2].strip()
-        if check in self._clock_rows or check in _REGISTER_READS:
+        if check in self._clock_rows or check in _REGISTER_READS or check == "EN_OP":
+            if check == "EN_OP":
+                self._sync_checks_enabled = False
             for button in self._command_buttons:
                 button.setEnabled(False)
             for button in self._sequence_buttons:
@@ -712,7 +699,7 @@ class FunctionTestWindow(InstrumentPanelBase):
                 self._register_passed[check] = None
                 self._set_indicator(self._register_indicators[check][0], None)
                 self._register_read_buttons[check].setToolTip("Reading register map...")
-            else:
+            elif check in self._clock_rows:
                 _, lamp, label = self._clock_rows[check]
                 self._set_indicator(lamp, None)
                 label.setToolTip("Testing...")
@@ -735,6 +722,16 @@ class FunctionTestWindow(InstrumentPanelBase):
             while (remaining := deadline - monotonic()) > 0:
                 while b"\n" in self._reply_buffer:
                     line, _, self._reply_buffer = self._reply_buffer.partition(b"\n")
+                    if check == "EN_OP":
+                        reply = line.removesuffix(b"\r")
+                        if reply == b"EN_OP":
+                            self._read_finished.emit(check, "", "", "")
+                            return
+                        if reply.startswith(b"EN_OP,ERR,"):
+                            reason = reply[len(b"EN_OP,ERR,"):].decode("utf-8", errors="replace")
+                            self._read_finished.emit(check, "", "", reason or "Unknown error")
+                            return
+                        continue
                     if register_prefixes is not None:
                         if line.strip() == b"Reg_Tx_OK":
                             self._read_finished.emit(check, "", "", "")
@@ -798,6 +795,12 @@ class FunctionTestWindow(InstrumentPanelBase):
             )
             result = "Register check failed" if self._register_has_failure else "Register map complete"
             self._register_read_buttons[check].setToolTip(error or result)
+        elif check == "EN_OP":
+            if not error:
+                self._sync_checks_enabled = True
+            self.enable_sync_button.setToolTip(error or "Operation enabled")
+            if error and self._active_sequence is None:
+                QMessageBox.warning(self, "Enable Operation failed", error)
         if self._active_sequence is not None:
             connected = self._tcp_client is not None and self._tcp_client.is_connected
             if not error and connected and self._pending_checks:
