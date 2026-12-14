@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QLabel, QTableWidgetItem, QWidget
+from PySide6.QtWidgets import QApplication, QGroupBox, QLabel, QTableWidgetItem, QWidget
 
 from instruments.panels.function_test_window import FunctionTestWindow
 
@@ -50,6 +50,12 @@ class BgrMeasurementTest(unittest.TestCase):
         self.parent.close()
 
     def test_test_switches_default_to_pclk_and_register_reads(self) -> None:
+        group = next(
+            group for group in self.window.findChildren(QGroupBox)
+            if group.title() == "Test Selction"
+        )
+        self.assertTrue(all(switch.parentWidget() is group
+                            for switch in self.window._test_switches.values()))
         self.assertEqual(
             [label for label, switch in self.window._test_switches.items() if switch.isChecked()],
             ["PCLK", "Reg. Read"],
