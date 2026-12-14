@@ -59,7 +59,7 @@ class BgrMeasurementTest(unittest.TestCase):
         )
 
     def test_pclk_reply_uses_mhz_and_three_decimal_places(self) -> None:
-        self.client.replies = deque([b"PCLK_Check,PASS,1.00MHz\n"])
+        self.client.replies = deque([b"PCLK_Check,PASS,7.999MHz\n"])
         received: list[tuple[str, str, str, str]] = []
         self.window._read_finished.connect(
             lambda check, status, frequency, error: received.append(
@@ -67,9 +67,9 @@ class BgrMeasurementTest(unittest.TestCase):
             )
         )
         self.window._read_result(self.client, "PI5, PCLK_Check\n", "PCLK_Check")
-        self.assertEqual(received, [("PCLK_Check", "PASS", "1.00", "")])
+        self.assertEqual(received, [("PCLK_Check", "PASS", "7.999", "")])
         display, _lamp, _status = self.window._clock_rows["PCLK_Check"]
-        self.assertEqual(display.value(), 1.0)
+        self.assertEqual(display.value(), 7.999)
         self.assertEqual(display.digitCount(), 5)
         self.assertTrue(any(label.text() == "MHz" for label in self.window.findChildren(QLabel)))
 
