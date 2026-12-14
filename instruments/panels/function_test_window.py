@@ -46,9 +46,13 @@ _REGISTER_READS = {
     "Read_Digital": ("Reg_Dig",),
     "Read_Analog": ("Reg_Dig", "Reg_Ana"),
 }
-_DIGITAL_TEST_CHECKS = (
-    "PCLK_Check", "Read_Digital", "Read_Analog", "Write_Read_Test",
-    "Enable_Operation", "V_SYNC_Check", "H_SYNC_Check",
+_TEST_OPTIONS = (
+    ("PCLK", ("PCLK_Check",)),
+    ("Register Read", ("Read_Digital", "Read_Analog")),
+    ("Register Write/Read", ("Write_Read_Test",)),
+    ("SYNC", ("Enable_Operation", "V_SYNC_Check", "H_SYNC_Check")),
+    ("BGR_Current", ("BGR_Current",)),
+    ("DAC", ("DAC",)),
 )
 
 
@@ -105,7 +109,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         sections.setSpacing(10)
         layout.addLayout(sidebar)
         layout.addLayout(sections, stretch=1)
-        self.start_button = QPushButton("Full Test")
+        self.start_button = QPushButton("Test")
         self.start_button.setProperty("btnRole", "primary")
         self.start_button.setFixedSize(130, 30)
         font = self.start_button.font()
@@ -113,28 +117,31 @@ class FunctionTestWindow(InstrumentPanelBase):
         self.start_button.setFont(font)
         self.start_button.setStyleSheet("QPushButton { font-weight: bold; }")
         self.start_button.setEnabled(False)
-        self.start_button.setToolTip("Runs the clock checks, then reads both register maps.")
-        self.start_button.clicked.connect(self._start_full_test)
+        self.start_button.setToolTip("Run the selected tests in order.")
+        self.start_button.clicked.connect(self._start_selected_tests)
         sidebar.addWidget(self.start_button)
-        self.clock_sequence_button = QPushButton("Digital Test")
-        self.register_sequence_button = QPushButton("W/R Test")
-        self.analog_sequence_button = QPushButton("Analog Test")
-        self._sequence_buttons = (
-            self.start_button, self.clock_sequence_button,
-            self.register_sequence_button, self.analog_sequence_button,
-        )
-        for button in self._sequence_buttons[1:]:
-            button.setFixedSize(130, 30)
-            sidebar.addWidget(button)
-        self.clock_sequence_button.clicked.connect(
-            lambda: self._start_sequence(self.clock_sequence_button, _DIGITAL_TEST_CHECKS)
-        )
-        self.register_sequence_button.clicked.connect(
-            lambda: self._start_sequence(self.register_sequence_button, ("Write_Read_Test",))
-        )
-        self.analog_sequence_button.clicked.connect(
-            lambda: self._start_sequence(self.analog_sequence_button, ())
-        )
+        self._test_switches: dict[str, QPushButton] = {}
+        for label, _steps in _TEST_OPTIONS:
+            row = QHBoxLayout()
+            caption = QLabel(label)
+            caption.setStyleSheet(_TRANSPARENT_LABEL)
+            switch = QPushButton()
+            switch.setCheckable(True)
+            switch.setChecked(label in ("PCLK", "Register Read"))
+            switch.setFixedSize(52, 24)
+            switch.setStyleSheet(
+                "QPushButton { border-radius: 12px; background: #888; color: white; }"
+                "QPushButton:checked { background: #2E7D32; }"
+            )
+            switch.toggled.connect(
+                lambda checked, toggle=switch: toggle.setText("ON" if checked else "OFF")
+            )
+            switch.setText("ON" if switch.isChecked() else "OFF")
+            self._test_switches[label] = switch
+            row.addWidget(caption)
+            row.addStretch()
+            row.addWidget(switch)
+            sidebar.addLayout(row)
         self.exit_button = QPushButton("Exit")
         self.exit_button.setProperty("btnRole", "close")
         self.exit_button.setFixedSize(130, 30)
@@ -455,12 +462,12 @@ class FunctionTestWindow(InstrumentPanelBase):
         )
 
     def _begin_analog_check(self) -> bool:
-        if self._analog_reading or self._active_sequence not in (None, self.analog_sequence_button):
+        if self._analog_reading or self._active_sequence not in (None, self.start_button):
             return False
         self._analog_reading = True
         for button in (
             *self._command_buttons,
-            *self._sequence_buttons,
+            self.start_button,
             self.check_bgr_button,
             self.check_dac_button,
             self.enable_sync_button,
@@ -567,11 +574,11 @@ class FunctionTestWindow(InstrumentPanelBase):
     @Slot(str)
     def _apply_bgr_finished(self, error: str) -> None:
         self._analog_reading = False
-        if not error and self._active_sequence is self.analog_sequence_button:
-            self._check_dac()
-            return
-        if self._active_sequence is self.analog_sequence_button:
-            self._finish_sequence("Check BGR Current", error)
+        if self._active_sequence is not None:
+            if error:
+                self._finish_sequence("BGR_Current", error)
+            else:
+                self._advance_or_finish("BGR_Current")
         else:
             self._update_command_buttons()
         if error:
@@ -580,16 +587,19 @@ class FunctionTestWindow(InstrumentPanelBase):
     @Slot(object, str)
     def _apply_dac_result(self, values: tuple[list[float], list[float]], error: str) -> None:
         self._analog_reading = False
-        if self._active_sequence is self.analog_sequence_button:
-            self._finish_sequence("Check DAC", error)
+        if not error:
+            for displays, readings in zip(self._dac_voltage_displays, values):
+                for display, value in zip(displays, readings):
+                    display.display(f"{value:.3f}")
+        if self._active_sequence is not None:
+            if error:
+                self._finish_sequence("DAC", error)
+            else:
+                self._advance_or_finish("DAC")
         else:
             self._update_command_buttons()
         if error:
             QMessageBox.warning(self, "DAC check failed", error)
-            return
-        for displays, readings in zip(self._dac_voltage_displays, values):
-            for display, value in zip(displays, readings):
-                display.display(f"{value:.3f}")
 
     def _update_command_buttons(self) -> None:
         if self._analog_reading:
@@ -603,10 +613,9 @@ class FunctionTestWindow(InstrumentPanelBase):
         self.enable_sync_button.setEnabled(clock_enabled and not self._sync_checks_enabled)
         self.check_bgr_button.setEnabled(connected)
         self.check_dac_button.setEnabled(connected)
-        self.start_button.setEnabled(clock_enabled)
-        self.clock_sequence_button.setEnabled(clock_enabled)
-        self.register_sequence_button.setEnabled(connected)
-        self.analog_sequence_button.setEnabled(connected)
+        self.start_button.setEnabled(connected)
+        for switch in self._test_switches.values():
+            switch.setEnabled(connected)
         self.exit_button.setEnabled(True)
         for button in self._command_buttons:
             if button in self._sync_check_buttons:
@@ -616,16 +625,21 @@ class FunctionTestWindow(InstrumentPanelBase):
             else:
                 button.setEnabled(connected)
 
-    def _start_full_test(self) -> None:
-        self._start_sequence(self.start_button, (*self._clock_rows, *_REGISTER_READS))
+    def _start_selected_tests(self) -> None:
+        checks = tuple(
+            step for label, steps in _TEST_OPTIONS
+            if self._test_switches[label].isChecked()
+            for step in steps
+        )
+        if checks:
+            self._start_sequence(checks)
 
-    def _start_sequence(self, button: QPushButton, checks: tuple[str, ...]) -> None:
-        if not button.isEnabled() or self._active_sequence is not None:
+    def _start_sequence(self, checks: tuple[str, ...]) -> None:
+        if not self.start_button.isEnabled() or self._active_sequence is not None:
             return
-        self._active_sequence = button
-        if button is self.analog_sequence_button:
-            self._check_bgr_current()
-            return
+        self._active_sequence = self.start_button
+        for switch in self._test_switches.values():
+            switch.setEnabled(False)
         for check in _REGISTER_READS:
             if check in checks:
                 self._register_passed[check] = None
@@ -639,6 +653,12 @@ class FunctionTestWindow(InstrumentPanelBase):
             self._active_sequence.setToolTip(f"In progress: {check}")
             if check == "Write_Read_Test":
                 self._write_read_test()
+            elif check == "BGR_Current":
+                self._check_bgr_current()
+                return
+            elif check == "DAC":
+                self._check_dac()
+                return
             elif check == "Enable_Operation":
                 self._enable_operation()
                 return
@@ -646,6 +666,12 @@ class FunctionTestWindow(InstrumentPanelBase):
                 self._send_command(f"PI5, {check}\n")
                 return
         self._finish_sequence(check, "")
+
+    def _advance_or_finish(self, check: str) -> None:
+        if self._pending_checks:
+            self._run_next_sequence_step()
+        else:
+            self._finish_sequence(check, "")
 
     def _write_read_test(self) -> None:
         """Placeholder for the future Write/read test TCP command and reply."""
@@ -687,8 +713,7 @@ class FunctionTestWindow(InstrumentPanelBase):
                 self._sync_checks_enabled = False
             for button in self._command_buttons:
                 button.setEnabled(False)
-            for button in self._sequence_buttons:
-                button.setEnabled(False)
+            self.start_button.setEnabled(False)
             self.check_bgr_button.setEnabled(False)
             self.check_dac_button.setEnabled(False)
             self.enable_sync_button.setEnabled(False)
@@ -803,10 +828,10 @@ class FunctionTestWindow(InstrumentPanelBase):
                 QMessageBox.warning(self, "Enable Operation failed", error)
         if self._active_sequence is not None:
             connected = self._tcp_client is not None and self._tcp_client.is_connected
-            if not error and connected and self._pending_checks:
-                self._run_next_sequence_step()
+            if not error and connected:
+                self._advance_or_finish(check)
                 return
-            self._finish_sequence(check, error or ("" if connected else "Server disconnected"))
+            self._finish_sequence(check, error or "Server disconnected")
             return
         self._update_command_buttons()
 
@@ -820,10 +845,10 @@ class FunctionTestWindow(InstrumentPanelBase):
         del die_x, die_y
         if not automated or self._active_sequence is not None or self._automated_measurement:
             return False
-        if not self.register_sequence_button.isEnabled():
+        if not self.start_button.isEnabled():
             return False
         self._automated_measurement = True
-        self._start_sequence(self.register_sequence_button, tuple(_REGISTER_READS))
+        self._start_sequence(tuple(_REGISTER_READS))
         return True
 
     @property

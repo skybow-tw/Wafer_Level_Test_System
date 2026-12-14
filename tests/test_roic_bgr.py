@@ -46,6 +46,56 @@ class BgrMeasurementTest(unittest.TestCase):
         self.window.close()
         self.parent.close()
 
+    def test_test_switches_default_to_pclk_and_register_reads(self) -> None:
+        self.assertEqual(
+            [label for label, switch in self.window._test_switches.items() if switch.isChecked()],
+            ["PCLK", "Register Read"],
+        )
+        with patch.object(self.window, "_run_next_sequence_step"):
+            self.window.start_button.click()
+        self.assertEqual(
+            list(self.window._pending_checks),
+            ["PCLK_Check", "Read_Digital", "Read_Analog"],
+        )
+
+    def test_selected_sync_and_analog_steps_keep_their_order(self) -> None:
+        for label, switch in self.window._test_switches.items():
+            switch.setChecked(label in ("Register Write/Read", "SYNC", "BGR_Current", "DAC"))
+        with patch.object(self.window, "_run_next_sequence_step"):
+            self.window.start_button.click()
+        self.assertEqual(
+            list(self.window._pending_checks),
+            ["Write_Read_Test", "Enable_Operation", "V_SYNC_Check", "H_SYNC_Check",
+             "BGR_Current", "DAC"],
+        )
+
+    def test_automated_measurement_keeps_register_reads_independent_of_switches(self) -> None:
+        for switch in self.window._test_switches.values():
+            switch.setChecked(False)
+        with patch.object(self.window, "_run_next_sequence_step"):
+            started = self.window.start_measurement(automated=True)
+        self.assertTrue(started)
+        self.assertEqual(list(self.window._pending_checks), ["Read_Digital", "Read_Analog"])
+
+    def test_sync_waits_for_enable_ack_before_checks(self) -> None:
+        for label, switch in self.window._test_switches.items():
+            switch.setChecked(label == "SYNC")
+        with patch.object(self.window, "_send_command") as send:
+            self.window.start_button.click()
+            send.assert_called_once_with("PI5, EN_OP\n")
+            self.window._apply_read_result("EN_OP", "", "", "")
+            self.assertEqual(send.call_args.args, ("PI5, V_SYNC_Check\n",))
+
+    def test_sync_error_stops_selected_test(self) -> None:
+        for label, switch in self.window._test_switches.items():
+            switch.setChecked(label == "SYNC")
+        with patch.object(self.window, "_send_command") as send:
+            self.window.start_button.click()
+            self.window._apply_read_result("EN_OP", "", "", "Bad state")
+        send.assert_called_once_with("PI5, EN_OP\n")
+        self.assertIsNone(self.window._active_sequence)
+        self.assertFalse(self.window._sync_checks_enabled)
+
     def test_each_bgr_setting_precedes_its_daq_read(self) -> None:
         readings = [
             [0.00499, 0, 0, 0, 0.8, 2.2, 1.47],
@@ -173,7 +223,9 @@ class BgrMeasurementTest(unittest.TestCase):
             patch("instruments.panels.function_test_window.Thread", ImmediateThread),
             patch("instruments.panels.function_test_window.sleep"),
         ):
-            self.window.analog_sequence_button.click()
+            for label, switch in self.window._test_switches.items():
+                switch.setChecked(label in ("BGR_Current", "DAC"))
+            self.window.start_button.click()
         self.assertEqual(
             events,
             [
