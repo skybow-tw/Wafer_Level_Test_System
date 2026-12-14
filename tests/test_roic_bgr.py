@@ -157,17 +157,25 @@ class BgrMeasurementTest(unittest.TestCase):
         self.assertIn(["VREF", "1.470", "1.570"], rows)
 
     def test_write_read_waits_for_digital_and_analog_result(self) -> None:
-        self.client.replies = deque([b"Write_FF,Digital,PASS,Analog,FAIL\n"])
+        self.client.replies = deque([
+            b"Reg_Dig,0x00,0x53,0x53,OK\nReg_Ana,0x00,0x07,0x06,Fail\n",
+            b"Write_FF,Digital,PASS,Analog,FAIL\n",
+            b"Reg_Tx_OK\n",
+        ])
         self.window._current_checks = ("Write_Read_Test",)
         self.window._read_result(self.client, "PI5, Write_FF\n", "Write_FF")
         self.assertEqual(self.client.sent, ["PI5, Write_FF\n"])
         self.assertEqual(self.window._write_read_status, ("PASS", "FAIL"))
+        self.assertEqual(self.window._register_tables["Read_Digital"].item(0, 0).text(), "0x00")
+        self.assertEqual(self.window._register_tables["Read_Analog"].item(0, 2).text(), "0x06")
         with tempfile.TemporaryDirectory() as directory:
             output = self.window.save_register_measurement(Path(directory), 1, 2)
             with output.open(newline="", encoding="utf-8-sig") as handle:
                 rows = list(csv.reader(handle))
         self.assertIn(["Result", "", "PASS"], rows)
         self.assertIn(["Result", "", "FAIL"], rows)
+        self.assertIn(["0x00", "0x53", "0x53"], rows)
+        self.assertIn(["0x00", "0x07", "0x06"], rows)
 
     def test_standalone_test_saves_after_sequence_completes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

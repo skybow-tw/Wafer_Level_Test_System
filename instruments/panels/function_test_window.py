@@ -39,7 +39,7 @@ from instruments.pxi4461 import read_roic_voltages
 _CLOCK_REPLY = re.compile(
     rb"(PCLK_Check|V_SYNC_Check|H_SYNC_Check),\s*(PASS|FAIL),\s*([0-9]+(?:\.[0-9]+)?)\s*(MHz|Hz)"
 )
-_WRITE_FF_REPLY = re.compile(rb"Write_FF,Digital,(PASS|FAIL),Analog,(PASS|FAIL)")
+_WRITE_REPLY = re.compile(rb"(Write_FF|Write_00),Digital,(PASS|FAIL),Analog,(PASS|FAIL)")
 _TRANSPARENT_LABEL = "background-color: transparent;"
 _BGR_TARGETS = ("0.5", "1", "2", "4")
 _STANDALONE_TIMEOUT_MS = 11_000
@@ -61,6 +61,7 @@ _TEST_OPTIONS = (
 class FunctionTestWindow(InstrumentPanelBase):
     _read_finished = Signal(str, str, str, str)
     _register_received = Signal(str, str, str, str, bool)
+    _write_read_row_received = Signal(str, str, str, str, bool)
     _bgr_voltage_received = Signal(int, float)
     _bgr_finished = Signal(str)
     _dac_finished = Signal(object, str)
@@ -91,11 +92,16 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._sync_frequencies_hz: dict[str, str] = {}
         self._dac_measurements: tuple[list[float], list[float]] | None = None
         self._write_read_status: tuple[str, str] | None = None
+        self._write_read_rows: dict[str, list[tuple[str, str, str]]] = {
+            "Reg_Dig": [], "Reg_Ana": [],
+        }
+        self._read_register_snapshot: dict[str, list[tuple[str, str, str]]] | None = None
         self._active_sequence: QPushButton | None = None
         self._command_buttons: list[QPushButton] = []
         self._clock_check_buttons: list[QPushButton] = []
         self._read_finished.connect(self._apply_read_result)
         self._register_received.connect(self._append_register)
+        self._write_read_row_received.connect(self._append_write_read_row)
         self._register_has_failure = False
         self._register_passed: dict[str, bool | None] = {
             check: None for check in _REGISTER_READS
@@ -660,6 +666,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             self._dac_measurements = None
         if "Write_Read_Test" in checks:
             self._write_read_status = None
+            self._read_register_snapshot = None
         for switch in self._test_switches.values():
             switch.setEnabled(False)
         for check in _REGISTER_READS:
@@ -698,6 +705,14 @@ class FunctionTestWindow(InstrumentPanelBase):
             self._finish_sequence(check, "")
 
     def _write_read_test(self) -> None:
+        if "Read_Digital" in self._current_checks:
+            self._read_register_snapshot = {
+                check: self._table_rows(table)
+                for check, table in self._register_tables.items()
+            }
+        self._write_read_rows = {"Reg_Dig": [], "Reg_Ana": []}
+        for table in self._register_tables.values():
+            table.setRowCount(0)
         self._send_command("PI5, Write_FF\n")
 
     def _enable_operation(self) -> None:
@@ -738,7 +753,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             QMessageBox.warning(self, "TCP connection", "Server is not connected.")
             return
         check = command.partition(",")[2].strip()
-        if check in self._clock_rows or check in _REGISTER_READS or check in ("EN_OP", "Write_FF"):
+        if check in self._clock_rows or check in _REGISTER_READS or check in ("EN_OP", "Write_FF", "Write_00"):
             if check == "EN_OP":
                 self._sync_checks_enabled = False
             for button in self._command_buttons:
@@ -771,19 +786,29 @@ class FunctionTestWindow(InstrumentPanelBase):
 
     def _read_result(self, client: BmtTcpClient, command: str, check: str) -> None:
         register_prefixes = _REGISTER_READS.get(check)
+        write_summary: tuple[str, str] | None = None
         try:
             client.send(command)
             deadline = monotonic() + 5
             while (remaining := deadline - monotonic()) > 0:
                 while b"\n" in self._reply_buffer:
                     line, _, self._reply_buffer = self._reply_buffer.partition(b"\n")
-                    if check == "Write_FF":
-                        reply = _WRITE_FF_REPLY.fullmatch(line.removesuffix(b"\r"))
-                        if reply is not None:
-                            self._read_finished.emit(
-                                check, reply[1].decode("ascii"), reply[2].decode("ascii"), ""
-                            )
+                    if check in ("Write_FF", "Write_00"):
+                        reply_line = line.removesuffix(b"\r")
+                        if reply_line == b"Reg_Tx_OK" and write_summary is not None:
+                            self._read_finished.emit(check, *write_summary, "")
                             return
+                        reply = _WRITE_REPLY.fullmatch(reply_line)
+                        if reply is not None and reply[1].decode("ascii") == check:
+                            write_summary = (reply[2].decode("ascii"), reply[3].decode("ascii"))
+                            continue
+                        fields = [part.strip() for part in reply_line.decode("ascii", errors="replace").split(",")]
+                        if (len(fields) == 5 and fields[0] in ("Reg_Dig", "Reg_Ana")
+                                and fields[4].casefold() in ("ok", "fail")):
+                            self._write_read_row_received.emit(
+                                fields[0], fields[1], fields[2], fields[3], fields[4].casefold() == "fail"
+                            )
+                            deadline = monotonic() + 5
                         continue
                     if check == "EN_OP":
                         reply = line.removesuffix(b"\r")
@@ -834,6 +859,22 @@ class FunctionTestWindow(InstrumentPanelBase):
         self, check: str, address: str, default: str, actual: str, failed: bool
     ) -> None:
         self._register_has_failure |= failed
+        table = self._register_tables[check]
+        row = table.rowCount()
+        table.insertRow(row)
+        for column, value in enumerate((address, default, actual)):
+            item = QTableWidgetItem(value)
+            item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            if failed and column == 2:
+                item.setBackground(QColor("#F44336"))
+            table.setItem(row, column, item)
+
+    @Slot(str, str, str, str, bool)
+    def _append_write_read_row(
+        self, prefix: str, address: str, default: str, actual: str, failed: bool
+    ) -> None:
+        self._write_read_rows[prefix].append((address, default, actual))
+        check = "Read_Digital" if prefix == "Reg_Dig" else "Read_Analog"
         table = self._register_tables[check]
         row = table.rowCount()
         table.insertRow(row)
@@ -958,10 +999,16 @@ class FunctionTestWindow(InstrumentPanelBase):
             if "Read_Digital" in self._current_checks:
                 for check, title in (("Read_Digital", "Digital Register"),
                                      ("Read_Analog", "Analog Register")):
-                    self._write_register_csv_section(writer, title, self._register_tables[check])
+                    rows = (self._read_register_snapshot[check]
+                            if self._read_register_snapshot is not None
+                            else self._table_rows(self._register_tables[check]))
+                    self._write_register_csv_section(writer, title, rows)
             if "Write_Read_Test" in self._current_checks:
-                for index, title in enumerate(("Digital Register W/R", "Analog Register W/R")):
-                    self._write_register_csv_section(writer, title, None)
+                for index, (title, prefix) in enumerate((
+                    ("Digital Register W/R", "Reg_Dig"),
+                    ("Analog Register W/R", "Reg_Ana"),
+                )):
+                    self._write_register_csv_section(writer, title, self._write_read_rows[prefix])
                     if self._write_read_status is not None:
                         writer.writerow(["Result", "", self._write_read_status[index]])
             if "V_SYNC_Check" in self._current_checks:
@@ -992,13 +1039,14 @@ class FunctionTestWindow(InstrumentPanelBase):
                     ])
 
     @staticmethod
-    def _write_register_csv_section(writer, title: str, table: QTableWidget | None) -> None:
+    def _table_rows(table: QTableWidget) -> list[tuple[str, str, str]]:
+        return [tuple(
+            table.item(row, column).text() if table.item(row, column) else ""
+            for column in range(3)
+        ) for row in range(table.rowCount())]
+
+    @staticmethod
+    def _write_register_csv_section(writer, title: str, rows: list[tuple[str, str, str]]) -> None:
         writer.writerow([title])
         writer.writerow(["Address", "Default", "Read"])
-        if table is None:
-            return
-        for row in range(table.rowCount()):
-            writer.writerow(
-                table.item(row, column).text() if table.item(row, column) else ""
-                for column in range(3)
-            )
+        writer.writerows(rows)
