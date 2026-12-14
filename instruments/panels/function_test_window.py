@@ -147,7 +147,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         sync_layout = QGridLayout(sync_group)
         self._sync_checks_enabled = False
         self._sync_check_buttons: list[QPushButton] = []
-        self.enable_sync_button = QPushButton("Enable\nOperation")
+        self.enable_sync_button = QPushButton("Enable OP")
         self.enable_sync_button.setFixedSize(130, 30)
         self.enable_sync_button.clicked.connect(self._enable_operation)
         sync_layout.addWidget(self.enable_sync_button, 0, 0)
