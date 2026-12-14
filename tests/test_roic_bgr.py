@@ -41,18 +41,22 @@ class BgrMeasurementTest(unittest.TestCase):
         cls.app = QApplication.instance() or QApplication([])
 
     def setUp(self) -> None:
+        self._work_dir = tempfile.TemporaryDirectory()
         self.parent = QWidget()
         self.client = FakeClient([b"BGR_SET_OK\n"] * 4)
-        self.window = FunctionTestWindow(parent=self.parent, tcp_client=self.client)
+        self.window = FunctionTestWindow(
+            parent=self.parent, work_dir=Path(self._work_dir.name), tcp_client=self.client
+        )
 
     def tearDown(self) -> None:
         self.window.close()
         self.parent.close()
+        self._work_dir.cleanup()
 
     def test_test_switches_default_to_pclk_and_register_reads(self) -> None:
         group = next(
             group for group in self.window.findChildren(QGroupBox)
-            if group.title() == "Test Selction"
+            if group.title() == "Test Item"
         )
         self.assertTrue(all(switch.parentWidget() is group
                             for switch in self.window._test_switches.values()))
@@ -66,6 +70,31 @@ class BgrMeasurementTest(unittest.TestCase):
             list(self.window._pending_checks),
             ["PCLK_Check", "Read_Digital", "Read_Analog"],
         )
+
+    def test_test_items_restore_last_toggle_selection(self) -> None:
+        self.window._test_switches["PCLK"].setChecked(False)
+        self.window._test_switches["Reg. W/R 0x00"].setChecked(True)
+        reopened = FunctionTestWindow(
+            parent=self.parent, work_dir=Path(self._work_dir.name), tcp_client=self.client
+        )
+        try:
+            self.assertEqual(
+                [label for label, switch in reopened._test_switches.items() if switch.isChecked()],
+                ["Reg. Read", "Reg. W/R 0x00"],
+            )
+        finally:
+            reopened.close()
+
+    def test_empty_test_selection_is_restored(self) -> None:
+        for switch in self.window._test_switches.values():
+            switch.setChecked(False)
+        reopened = FunctionTestWindow(
+            parent=self.parent, work_dir=Path(self._work_dir.name), tcp_client=self.client
+        )
+        try:
+            self.assertFalse(any(switch.isChecked() for switch in reopened._test_switches.values()))
+        finally:
+            reopened.close()
 
     def test_pclk_reply_uses_mhz_and_three_decimal_places(self) -> None:
         self.client.replies = deque([b"PCLK_Check,PASS,7.999MHz\n"])

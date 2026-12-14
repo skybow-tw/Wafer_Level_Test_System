@@ -72,7 +72,18 @@ class BolometerAsicTcpSettingsStore:
     def save_daq_device(self, name: str) -> None:
         self._save_settings(daq_device=name)
 
-    def _save_settings(self, **updates: str | int) -> None:
+    def get_test_items(
+        self, labels: tuple[str, ...], defaults: tuple[str, ...]
+    ) -> tuple[str, ...]:
+        selected = self._read_settings().get("test_items")
+        if isinstance(selected, list) and all(isinstance(item, str) for item in selected):
+            return tuple(label for label in labels if label in selected)
+        return defaults
+
+    def save_test_items(self, selected: list[str]) -> None:
+        self._save_settings(test_items=selected)
+
+    def _save_settings(self, **updates: str | int | list[str]) -> None:
         settings = self._read_settings()
         settings.update(updates)
         self._path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")

@@ -132,9 +132,12 @@ class FunctionTestWindow(InstrumentPanelBase):
         self.start_button.setToolTip("Run the selected tests in order.")
         self.start_button.clicked.connect(self._start_selected_tests)
         sidebar.addWidget(self.start_button)
-        test_selection_group = QGroupBox("Test Selction")
+        test_selection_group = QGroupBox("Test Item")
         test_selection_layout = QVBoxLayout(test_selection_group)
         test_selection_layout.setSpacing(8)
+        saved_test_items = self._roic_settings.get_test_items(
+            tuple(label for label, _steps in _TEST_OPTIONS), ("PCLK", "Reg. Read")
+        )
         self._test_switches: dict[str, QPushButton] = {}
         for label, _steps in _TEST_OPTIONS:
             row = QHBoxLayout()
@@ -142,7 +145,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             caption.setStyleSheet(_TRANSPARENT_LABEL)
             switch = QPushButton(test_selection_group)
             switch.setCheckable(True)
-            switch.setChecked(label in ("PCLK", "Reg. Read"))
+            switch.setChecked(label in saved_test_items)
             switch.setFixedSize(52, 24)
             switch.setStyleSheet(
                 "QPushButton { border-radius: 12px; background: #888; color: white; }"
@@ -153,6 +156,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             )
             switch.setText("ON" if switch.isChecked() else "OFF")
             self._test_switches[label] = switch
+            switch.toggled.connect(self._save_test_items)
             row.addWidget(caption)
             row.addStretch()
             row.addWidget(switch)
@@ -648,6 +652,15 @@ class FunctionTestWindow(InstrumentPanelBase):
             if self._test_switches[label].isChecked()
             for step in steps
         )
+
+    def _save_test_items(self) -> None:
+        selected = [
+            label for label, switch in self._test_switches.items() if switch.isChecked()
+        ]
+        try:
+            self._roic_settings.save_test_items(selected)
+        except OSError as exc:
+            logger.warning("Unable to save ROIC test items: %s", exc)
 
     def _start_selected_tests(self) -> None:
         checks = self._selected_test_checks()
