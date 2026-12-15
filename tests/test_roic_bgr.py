@@ -256,7 +256,7 @@ class BgrMeasurementTest(unittest.TestCase):
             self.window._current_checks = ("PCLK_Check",)
             self.window._pclk_frequency_mhz = "7.999"
             self.window._finish_sequence("PCLK_Check", "")
-            saved = list(Path(directory).glob("00_Datalog/*/ROIC_Test_*.csv"))
+            saved = list(Path(directory).glob("00_Datalog/*/X1Y1_*.csv"))
             self.window._standalone = False
         self.assertEqual(len(saved), 1)
 
@@ -267,7 +267,7 @@ class BgrMeasurementTest(unittest.TestCase):
             self.window._active_sequence = self.window.start_button
             self.window._current_checks = ("PCLK_Check",)
             self.window._finish_sequence("PCLK_Check", "Timeout")
-            saved = list(Path(directory).glob("00_Datalog/*/ROIC_Test_*.csv"))
+            saved = list(Path(directory).glob("00_Datalog/*/X1Y1_*.csv"))
             self.window._standalone = False
         self.assertEqual(saved, [])
 
@@ -315,7 +315,7 @@ class BgrMeasurementTest(unittest.TestCase):
             self.window._standalone = True
             with patch("instruments.panels.function_test_window.Thread", ImmediateThread):
                 self.window.start_button.click()
-            saved = list(Path(directory).glob("00_Datalog/*/ROIC_Test_*.csv"))
+            saved = list(Path(directory).glob("00_Datalog/*/X1Y1_*.csv"))
             with saved[0].open(newline="", encoding="utf-8-sig") as handle:
                 rows = list(csv.reader(handle))
             self.window._standalone = False

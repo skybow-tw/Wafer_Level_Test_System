@@ -31,10 +31,10 @@ from PySide6.QtWidgets import (
 )
 
 from bolometer_asic_tcp_settings import BolometerAsicTcpSettingsStore
-from datalog import ensure_default_date_dir
 from instruments.bmt_tcp import BmtTcpClient
 from instruments.panels.base import InstrumentPanelBase
 from instruments.pxi4461 import read_roic_voltages
+from save_params import get_save_params
 
 _CLOCK_REPLY = re.compile(
     rb"(PCLK_Check|V_SYNC_Check|H_SYNC_Check),\s*(PASS|FAIL),\s*([0-9]+(?:\.[0-9]+)?)\s*(MHz|Hz)"
@@ -663,6 +663,9 @@ class FunctionTestWindow(InstrumentPanelBase):
             logger.warning("Unable to save ROIC test items: %s", exc)
 
     def _start_selected_tests(self) -> None:
+        if self._standalone and self._save_params_window is not None:
+            self._save_params_window.align_to_host(self)
+            self._save_params_window.show()
         checks = self._selected_test_checks()
         if checks:
             self._start_sequence(checks)
@@ -1000,10 +1003,11 @@ class FunctionTestWindow(InstrumentPanelBase):
         return output_path
 
     def _save_standalone_test_result(self) -> Path:
-        """Save the selected standalone PCLK and register results as one CSV."""
-        session_dir = ensure_default_date_dir(self._work_dir or Path.cwd())
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-        output_path = session_dir / f"ROIC_Test_{timestamp}.csv"
+        """Save the selected results using the manual save parameters."""
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        output_path = get_save_params().output_path(
+            self._work_dir or Path.cwd(), tag=timestamp
+        )
         self._write_selected_test_csv(output_path, mode="x")
         return output_path
 
