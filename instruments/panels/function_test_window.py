@@ -1002,8 +1002,9 @@ class FunctionTestWindow(InstrumentPanelBase):
         params = get_save_params()
         parts = (
             sanitize_path_component(params.prefix),
-            f"X{die_x}_Y{die_y}_ROIC",
+            f"X{die_x}_Y{die_y}",
             sanitize_path_component(params.suffix),
+            "ROIC",
         )
         output_path = session_dir / ("_".join(part for part in parts if part) + ".csv")
         self._write_selected_test_csv(output_path, mode="w")
