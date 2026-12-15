@@ -203,12 +203,13 @@ def _prober_icon(pixmap: QPixmap) -> QIcon:
     return icon
 
 
-def _tp80_icon(selected: bool = False) -> QIcon:
+def _tp80_icon(selected: bool = False, size: int = 96) -> QIcon:
     """Draw the TP80 enclosure, probe assembly, and control panel."""
-    pixmap = QPixmap(96, 96)
+    pixmap = QPixmap(size, size)
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.scale(size / 96, size / 96)
     color = QColor("#FFFFFF" if selected else "#1676B8")
     painter.setPen(QPen(color, 2, Qt.PenStyle.SolidLine,
                         Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.MiterJoin))
