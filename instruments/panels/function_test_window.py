@@ -1004,9 +1004,10 @@ class FunctionTestWindow(InstrumentPanelBase):
 
     def _save_standalone_test_result(self) -> Path:
         """Save the selected results using the manual save parameters."""
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        output_path = get_save_params().output_path(
-            self._work_dir or Path.cwd(), tag=timestamp
+        timestamp = datetime.now().strftime("%H%M%S")
+        params = get_save_params()
+        output_path = params.output_dir(self._work_dir or Path.cwd()) / (
+            "ROIC_" + params.filename(tag=timestamp)
         )
         self._write_selected_test_csv(output_path, mode="x")
         return output_path
