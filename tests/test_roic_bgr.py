@@ -185,6 +185,7 @@ class BgrMeasurementTest(unittest.TestCase):
             ["Digital Register W/R 0xFF"], ["Address", "Default", "Read"],
             ["Analog Register W/R 0xFF"], ["Address", "Default", "Read"],
         ])
+        self.assertNotIn(["SYNC"], rows)
         self.assertIn(["V_SYNC_Check", "60"], rows)
         self.assertIn(["H_SYNC_Check", "12000"], rows)
         self.assertIn(["0.5", "0.005", "0.500"], rows)

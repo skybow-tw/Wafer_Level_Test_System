@@ -1036,7 +1036,6 @@ class FunctionTestWindow(InstrumentPanelBase):
                         if command in self._write_read_status:
                             writer.writerow(["Result", "", self._write_read_status[command][index]])
             if "V_SYNC_Check" in self._current_checks:
-                writer.writerow(["SYNC"])
                 writer.writerow(["Signal", "Frequency (Hz)"])
                 for check in ("V_SYNC_Check", "H_SYNC_Check"):
                     writer.writerow([check, self._sync_frequencies_hz.get(check, "")])
