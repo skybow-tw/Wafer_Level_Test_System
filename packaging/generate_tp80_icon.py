@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QBuffer, QIODevice
+from PySide6.QtGui import QColor, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -16,13 +17,19 @@ sys.path.insert(0, str(ROOT))
 from guided_setup import _tp80_icon  # noqa: E402
 
 
-def main() -> None:
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    app = QApplication.instance() or QApplication([])
+def write_icon(path: Path, *, white_background: bool) -> None:
     sizes = (16, 24, 32, 48, 64, 128, 256)
     images: list[bytes] = []
     for size in sizes:
-        pixmap = _tp80_icon(size=size).pixmap(size, size)
+        drawing = _tp80_icon(size=size).pixmap(size, size)
+        if white_background:
+            pixmap = QPixmap(size, size)
+            pixmap.fill(QColor("#FFFFFF"))
+            painter = QPainter(pixmap)
+            painter.drawPixmap(0, 0, drawing)
+            painter.end()
+        else:
+            pixmap = drawing
         buffer = QBuffer()
         buffer.open(QIODevice.OpenModeFlag.WriteOnly)
         if not pixmap.save(buffer, "PNG"):
@@ -30,7 +37,6 @@ def main() -> None:
         images.append(bytes(buffer.data()))
         buffer.close()
 
-    path = ROOT / "assets" / "tp80.ico"
     path.parent.mkdir(parents=True, exist_ok=True)
     offset = 6 + 16 * len(images)
     with path.open("wb") as handle:
@@ -44,6 +50,13 @@ def main() -> None:
         for data in images:
             handle.write(data)
     print(path)
+
+
+def main() -> None:
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication.instance() or QApplication([])
+    write_icon(ROOT / "assets" / "tp80.ico", white_background=False)
+    write_icon(ROOT / "assets" / "tp80_white.ico", white_background=True)
 
 
 if __name__ == "__main__":

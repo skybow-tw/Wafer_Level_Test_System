@@ -12,7 +12,7 @@
 
 腳本會建立 `venv`、安裝 `requirements.txt` 與 `requirements-build.txt`，再使用 `packaging/waferlevel.spec` 建立 `dist/WaferLevel.exe`。第一次執行需要網路下載 Python 套件。再次執行同一指令可重新打包。
 
-EXE 使用導引畫面 TP80 圖案的 `assets/tp80.ico`。若修改了 TP80 的繪圖程式，可先執行 `venv\Scripts\python.exe packaging\generate_tp80_icon.py` 重新產生圖示，再打包。
+EXE 使用導引畫面 TP80 圖案的白底圖示 `assets/tp80_white.ico`；透明底版本保留在 `assets/tp80.ico`。若修改了 TP80 的繪圖程式，可先執行 `venv\Scripts\python.exe packaging\generate_tp80_icon.py` 重新產生兩個圖示，再打包。
 
 請把 `dist/WaferLevel.exe`、`dist/Settings_DSA.toml`，以及有使用 prober 時的 `dist/prober_tcp_settings.json` 放在同一個可寫入的資料夾。設定與量測資料會寫在執行檔旁邊。只開 ROIC 儀器視窗可從該資料夾執行：
 

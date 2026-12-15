@@ -74,7 +74,7 @@ exe = EXE(
     a.datas,
     [],
     name="WaferLevel",
-    icon=str(ROOT / "assets" / "tp80.ico"),
+    icon=str(ROOT / "assets" / "tp80_white.ico"),
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
