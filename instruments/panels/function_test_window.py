@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from bolometer_asic_tcp_settings import BolometerAsicTcpSettingsStore
+from datalog import sanitize_path_component
 from instruments.bmt_tcp import BmtTcpClient
 from instruments.panels.base import InstrumentPanelBase
 from instruments.pxi4461 import read_roic_voltages
@@ -998,7 +999,13 @@ class FunctionTestWindow(InstrumentPanelBase):
 
     def save_register_measurement(self, session_dir: Path, die_x: int, die_y: int) -> Path:
         """Save the selected ROIC results for one automated die."""
-        output_path = session_dir / f"X{die_x}_Y{die_y}_ROIC.csv"
+        params = get_save_params()
+        parts = (
+            sanitize_path_component(params.prefix),
+            f"X{die_x}_Y{die_y}_ROIC",
+            sanitize_path_component(params.suffix),
+        )
+        output_path = session_dir / ("_".join(part for part in parts if part) + ".csv")
         self._write_selected_test_csv(output_path, mode="w")
         return output_path
 

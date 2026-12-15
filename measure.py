@@ -338,13 +338,10 @@ class MeasurementSession(QObject):
 
         try:
             if self._session_dir is not None:
-                output_path = self._session_dir / self._die_measurement_filename(
-                    die_x, die_y
-                )
                 instrument = self._instrument_window
                 if instrument is not None and instrument.uses_register_measurement:
                     instrument.save_register_measurement(self._session_dir, die_x, die_y)
-                elif not output_path.exists():
+                elif not (self._session_dir / self._die_measurement_filename(die_x, die_y)).exists():
                     write_die_measurement_csv(
                         self._session_dir,
                         die_x,
@@ -473,11 +470,6 @@ class MeasurementSession(QObject):
         return ""
 
     def _die_measurement_filename(self, die_x: int, die_y: int) -> str:
-        if (
-            self._instrument_window is not None
-            and self._instrument_window.uses_register_measurement
-        ):
-            return f"X{die_x}_Y{die_y}_ROIC.csv"
         return die_measurement_filename(
             die_x, die_y, tag=self._save_filename_tag()
         )
