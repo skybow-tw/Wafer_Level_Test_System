@@ -746,9 +746,9 @@ class FunctionTestWindow(InstrumentPanelBase):
         if button is not None:
             button.setToolTip(f"Stopped at {check}: {error}" if error else "Sequence complete.")
         self._update_command_buttons()
-        if self._standalone and not self._automated_measurement and not error:
+        if button is self.start_button and not self._automated_measurement and not error:
             try:
-                output_path = self._save_standalone_test_result()
+                output_path = self._save_manual_test_result()
             except OSError as exc:
                 QMessageBox.warning(self, "Save test result failed", str(exc))
             else:
@@ -1002,8 +1002,8 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._write_selected_test_csv(output_path, mode="w")
         return output_path
 
-    def _save_standalone_test_result(self) -> Path:
-        """Save the selected results using the manual save parameters."""
+    def _save_manual_test_result(self) -> Path:
+        """Save the selected results using the shared manual save parameters."""
         timestamp = datetime.now().strftime("%H%M%S")
         params = get_save_params()
         output_path = params.output_dir(self._work_dir or Path.cwd()) / (

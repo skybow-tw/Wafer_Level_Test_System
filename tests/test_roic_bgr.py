@@ -15,6 +15,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication, QGroupBox, QLabel, QTableWidgetItem, QWidget
 
 from instruments.panels.function_test_window import FunctionTestWindow
+from save_params import SaveParams
 
 
 class FakeClient:
@@ -154,7 +155,7 @@ class BgrMeasurementTest(unittest.TestCase):
                 table.setItem(0, column, QTableWidgetItem(value))
         with tempfile.TemporaryDirectory() as directory:
             self.window._work_dir = Path(directory)
-            standalone = self.window._save_standalone_test_result()
+            standalone = self.window._save_manual_test_result()
             automated = self.window.save_register_measurement(Path(directory), 1, 2)
             with standalone.open(newline="", encoding="utf-8-sig") as handle:
                 standalone_rows = list(csv.reader(handle))
@@ -260,6 +261,18 @@ class BgrMeasurementTest(unittest.TestCase):
             saved = list(Path(directory).glob("00_Datalog/*/ROIC_X1Y1_??????.csv"))
             self.window._standalone = False
         self.assertEqual(len(saved), 1)
+
+    def test_main_window_test_saves_using_manual_parameters(self) -> None:
+        params = SaveParams(folder_name="Manual", prefix="WaferA", x=2, y=3, suffix="PCLK")
+        with tempfile.TemporaryDirectory() as directory:
+            self.window._work_dir = Path(directory)
+            self.window._active_sequence = self.window.start_button
+            self.window._current_checks = ("PCLK_Check",)
+            self.window._pclk_frequency_mhz = "7.999"
+            with patch("instruments.panels.function_test_window.get_save_params", return_value=params):
+                self.window._finish_sequence("PCLK_Check", "")
+            output_dir = Path(directory) / "00_Datalog" / "Manual"
+            self.assertEqual(len(list(output_dir.glob("ROIC_WaferA_X2Y3_PCLK_??????.csv"))), 1)
 
     def test_standalone_test_does_not_save_after_failure(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
