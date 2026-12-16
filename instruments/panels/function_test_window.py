@@ -58,6 +58,11 @@ _TEST_OPTIONS = (
     ("BGR_Current", ("BGR_Current",)),
     ("DAC", ("DAC",)),
 )
+_TEST_ITEM_CAPTIONS = {
+    "Reg. Read": "Read Register",
+    "Reg. W/R 0xFF": "Write 0xFF",
+    "Reg. W/R 0x00": "Write 0x00",
+}
 
 
 class FunctionTestWindow(InstrumentPanelBase):
@@ -142,7 +147,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._test_switches: dict[str, QPushButton] = {}
         for label, _steps in _TEST_OPTIONS:
             row = QHBoxLayout()
-            caption = QLabel(label, test_selection_group)
+            caption = QLabel(_TEST_ITEM_CAPTIONS.get(label, label), test_selection_group)
             caption.setStyleSheet(_TRANSPARENT_LABEL)
             switch = QPushButton(test_selection_group)
             switch.setCheckable(True)
