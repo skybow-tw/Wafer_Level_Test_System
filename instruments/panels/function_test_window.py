@@ -254,6 +254,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         analog_layout = QGridLayout(analog)
         analog_layout.setColumnStretch(2, 1)
         self.check_bgr_button = QPushButton("Check BGR Current")
+        self.check_bgr_button.setToolTip("電流 (µA) = 量測電壓 (V) ÷ RL (Ω) × 1,000,000")
         self.check_bgr_button.setFixedSize(
             max(130, self.check_bgr_button.sizeHint().width()), 30
         )
@@ -306,7 +307,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             if column == 0:
                 label.setFixedWidth(bgr_label_width)
             bgr_row.addWidget(label)
-            voltage_display = self._make_analog_display(analog, "00.00")
+            voltage_display = self._make_analog_display(analog, "000.0")
             self._bgr_voltage_displays.append(voltage_display)
             bgr_row.addWidget(voltage_display)
             voltage_unit = QLabel("mV ->")
@@ -599,7 +600,7 @@ class FunctionTestWindow(InstrumentPanelBase):
     @Slot(int, float)
     def _apply_bgr_voltage(self, index: int, value: float) -> None:
         self._bgr_voltages[index] = value
-        voltage_text = f"{value * 1000:05.2f}"
+        voltage_text = f"{value * 1000:05.1f}"
         display = self._bgr_voltage_displays[index]
         display.setDigitCount(max(6, len(voltage_text)))
         display.display(voltage_text)
