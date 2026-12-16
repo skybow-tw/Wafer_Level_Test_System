@@ -303,27 +303,21 @@ class FunctionTestWindow(InstrumentPanelBase):
             bgr_row.setSpacing(3)
             label = QLabel(f"{target}uA:")
             label.setStyleSheet(_TRANSPARENT_LABEL)
-            current_display = self._make_analog_display(analog, "00.00")
-            self._bgr_current_displays.append(current_display)
             if column == 0:
                 label.setFixedWidth(bgr_label_width)
-                bgr_row.addWidget(label)
-                bgr_row.addWidget(current_display)
-            else:
-                label_and_current = QHBoxLayout()
-                label_and_current.setSpacing(0)
-                label_and_current.addWidget(label)
-                label_and_current.addWidget(current_display)
-                bgr_row.addLayout(label_and_current)
-            current_unit = QLabel("uA /")
-            current_unit.setStyleSheet(_TRANSPARENT_LABEL)
-            bgr_row.addWidget(current_unit)
-            voltage_display = self._make_analog_display(analog, "0.000")
+            bgr_row.addWidget(label)
+            voltage_display = self._make_analog_display(analog, "00.00")
             self._bgr_voltage_displays.append(voltage_display)
             bgr_row.addWidget(voltage_display)
-            voltage_unit = QLabel("mV," if column == 0 else "mV")
+            voltage_unit = QLabel("mV ->")
             voltage_unit.setStyleSheet(_TRANSPARENT_LABEL)
             bgr_row.addWidget(voltage_unit)
+            current_display = self._make_analog_display(analog, "00.00")
+            self._bgr_current_displays.append(current_display)
+            bgr_row.addWidget(current_display)
+            current_unit = QLabel("uA")
+            current_unit.setStyleSheet(_TRANSPARENT_LABEL)
+            bgr_row.addWidget(current_unit)
             bgr_row.addStretch()
             analog_layout.addLayout(bgr_row, row, column + 1)
 
@@ -531,7 +525,10 @@ class FunctionTestWindow(InstrumentPanelBase):
         if voltage is None or not resistance:
             self._bgr_current_displays[index].display("--")
             return
-        self._bgr_current_displays[index].display(f"{voltage * 1_000_000 / resistance:.3f}")
+        current_text = f"{voltage * 1_000_000 / resistance:05.2f}"
+        display = self._bgr_current_displays[index]
+        display.setDigitCount(max(6, len(current_text)))
+        display.display(current_text)
 
     def _update_all_bgr_currents(self) -> None:
         for index in range(len(self._bgr_voltages)):
@@ -602,7 +599,7 @@ class FunctionTestWindow(InstrumentPanelBase):
     @Slot(int, float)
     def _apply_bgr_voltage(self, index: int, value: float) -> None:
         self._bgr_voltages[index] = value
-        voltage_text = f"{value * 1000:.3f}"
+        voltage_text = f"{value * 1000:05.2f}"
         display = self._bgr_voltage_displays[index]
         display.setDigitCount(max(6, len(voltage_text)))
         display.display(voltage_text)

@@ -394,7 +394,7 @@ class BgrMeasurementTest(unittest.TestCase):
         )
         self.assertEqual(
             [display.value() for display in self.window._bgr_current_displays],
-            [0.499, 0.999, 1.989, 4.001],
+            [0.50, 1.00, 1.99, 4.00],
         )
         self.assertEqual(
             [[display.value() for display in row] for row in self.window._dac_voltage_displays],
