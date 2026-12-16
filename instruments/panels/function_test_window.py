@@ -261,10 +261,23 @@ class FunctionTestWindow(InstrumentPanelBase):
         bgr_controls = QVBoxLayout()
         bgr_controls.addWidget(self.check_bgr_button)
         resistance_row = QHBoxLayout()
+        resistance_label = QLabel("RL:")
+        resistance_label.setStyleSheet(_TRANSPARENT_LABEL)
+        resistance_row.addWidget(resistance_label)
         self._bgr_resistance_combo = QComboBox(analog)
-        for label_text, ohms in (("1k", 1000), ("5K", 5000), ("10K", 10000)):
+        for label_text, ohms in (
+            ("1k", 1000),
+            ("4.7k", 4700),
+            ("5K", 5000),
+            ("10K", 10000),
+            ("20K", 20000),
+            ("47k", 47000),
+            ("68K", 68000),
+            ("100K", 100000),
+            ("220K", 220000),
+        ):
             self._bgr_resistance_combo.addItem(label_text, ohms)
-        self._bgr_resistance_combo.setCurrentIndex(2)
+        self._bgr_resistance_combo.setCurrentIndex(self._bgr_resistance_combo.findData(10000))
         self._bgr_resistance_combo.setFixedWidth(65)
         self._bgr_resistance_combo.setAccessibleName("BGR resistance")
         self._bgr_resistance_combo.currentIndexChanged.connect(self._update_all_bgr_currents)

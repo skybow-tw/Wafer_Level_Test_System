@@ -404,7 +404,7 @@ class BgrMeasurementTest(unittest.TestCase):
         self.assertEqual(combo.currentText(), "10K")
         self.assertEqual(
             [combo.itemText(index) for index in range(combo.count())],
-            ["1k", "5K", "10K"],
+            ["1k", "4.7k", "5K", "10K", "20K", "47k", "68K", "100K", "220K"],
         )
         combo.setCurrentIndex(0)
         self.assertEqual(
