@@ -64,6 +64,7 @@ _TEST_ITEM_CAPTIONS = {
     "Reg. Read": "Read Register",
     "Reg. W/R 0xFF": "Write 0xFF",
     "Reg. W/R 0x00": "Write 0x00",
+    "BGR_Current": "BGR",
 }
 
 
