@@ -293,7 +293,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._bgr_current_displays: list[QLCDNumber] = []
         self._bgr_voltages: list[float | None] = [None] * 4
         bgr_label_width = max(
-            analog.fontMetrics().horizontalAdvance(f"BGR_{target}uA:")
+            analog.fontMetrics().horizontalAdvance(f"{target}uA:")
             for target in _BGR_TARGETS
         ) + 4
         for index, target in enumerate(_BGR_TARGETS):
@@ -301,7 +301,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             bgr_row = QHBoxLayout()
             bgr_row.setContentsMargins(0, 0, 0, 0)
             bgr_row.setSpacing(3)
-            label = QLabel(f"BGR_{target}uA:")
+            label = QLabel(f"{target}uA:")
             label.setStyleSheet(_TRANSPARENT_LABEL)
             current_display = self._make_analog_display(analog, "00.00")
             self._bgr_current_displays.append(current_display)
@@ -321,7 +321,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             voltage_display = self._make_analog_display(analog, "0.000")
             self._bgr_voltage_displays.append(voltage_display)
             bgr_row.addWidget(voltage_display)
-            voltage_unit = QLabel("V," if column == 0 else "V")
+            voltage_unit = QLabel("mV," if column == 0 else "mV")
             voltage_unit.setStyleSheet(_TRANSPARENT_LABEL)
             bgr_row.addWidget(voltage_unit)
             bgr_row.addStretch()
@@ -602,7 +602,10 @@ class FunctionTestWindow(InstrumentPanelBase):
     @Slot(int, float)
     def _apply_bgr_voltage(self, index: int, value: float) -> None:
         self._bgr_voltages[index] = value
-        self._bgr_voltage_displays[index].display(f"{value:.3f}")
+        voltage_text = f"{value * 1000:.3f}"
+        display = self._bgr_voltage_displays[index]
+        display.setDigitCount(max(6, len(voltage_text)))
+        display.display(voltage_text)
         self._update_bgr_current(index)
 
     @Slot(str)

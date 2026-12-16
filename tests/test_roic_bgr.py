@@ -516,7 +516,7 @@ class BgrMeasurementTest(unittest.TestCase):
         self.app.processEvents()
         bgr_last = next(
             label for label in self.window.findChildren(QLabel)
-            if label.text() == "BGR_4uA:"
+            if label.text() == "4uA:"
         )
         dac_first = next(
             label for label in self.window.findChildren(QLabel)
