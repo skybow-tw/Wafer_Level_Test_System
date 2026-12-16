@@ -6,6 +6,7 @@ import csv
 import logging
 from collections import deque
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 import re
 from threading import Event, Thread
@@ -38,8 +39,9 @@ from instruments.pxi4461 import read_roic_voltages
 from save_params import get_save_params
 
 _CLOCK_REPLY = re.compile(
-    rb"(PCLK_Check|V_SYNC_Check|H_SYNC_Check),\s*(PASS|FAIL),\s*([0-9]+(?:\.[0-9]+)?)\s*(MHz|Hz)"
+    rb"(PCLK_Check|V_SYNC_Check|H_SYNC_Check),\s*(PASS|FAIL),\s*([0-9]+(?:\.[0-9]+)?)\s*(MHz|kHz|Hz)"
 )
+_CLOCK_UNITS = {"PCLK_Check": "MHz", "V_SYNC_Check": "Hz", "H_SYNC_Check": "kHz"}
 _WRITE_REPLY = re.compile(rb"(Write_FF|Write_00),Digital,(PASS|FAIL),Analog,(PASS|FAIL)")
 _TRANSPARENT_LABEL = "background-color: transparent;"
 _BGR_TARGETS = ("0.5", "1", "2", "4")
@@ -197,7 +199,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             display.setFixedSize(130, 30)
             display.setSegmentStyle(QLCDNumber.SegmentStyle.Flat)
             display.display("00.000")
-            unit = QLabel("MHz" if check == "PCLK_Check" else "Hz")
+            unit = QLabel(_CLOCK_UNITS[check])
             unit.setStyleSheet(f"{_TRANSPARENT_LABEL} font-size: 9pt;")
             lamp = QLabel()
             lamp.setFixedSize(24, 24)
@@ -870,7 +872,7 @@ class FunctionTestWindow(InstrumentPanelBase):
                                 deadline = monotonic() + 5
                         continue
                     reply = _CLOCK_REPLY.fullmatch(line.strip())
-                    expected_unit = b"MHz" if check == "PCLK_Check" else b"Hz"
+                    expected_unit = _CLOCK_UNITS[check].encode("ascii")
                     if (reply is not None and reply[1].decode("ascii") == check
                             and reply[4] == expected_unit):
                         self._read_finished.emit(
@@ -933,7 +935,11 @@ class FunctionTestWindow(InstrumentPanelBase):
                 display.display(f"{float(frequency):.3f}" if frequency else "--")
             else:
                 if not error and frequency:
-                    self._sync_frequencies_hz[check] = frequency
+                    self._sync_frequencies_hz[check] = (
+                        format(Decimal(frequency).scaleb(3), "f")
+                        if check == "H_SYNC_Check"
+                        else frequency
+                    )
                 display.setDigitCount(max(7, len(frequency.replace(".", ""))))
                 display.display(frequency or "--")
             status_label.setToolTip(error or status)
