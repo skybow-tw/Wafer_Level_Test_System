@@ -552,7 +552,7 @@ class BgrMeasurementTest(unittest.TestCase):
         self.assertLess(x(self.window.check_dac_button), x(dac_first))
         self.assertEqual(len(self.window.findChildren(type(self.window._bgr_resistance_combo))), 1)
         self.assertGreater(y(self.window._bgr_resistance_combo), y(self.window.check_bgr_button))
-        self.assertEqual(self.window.check_bgr_button.text(), "Check BGR Current")
+        self.assertEqual(self.window.check_bgr_button.text(), "Check BGR")
         self.assertFalse(hasattr(self.window, "enable_output_button"))
 
 

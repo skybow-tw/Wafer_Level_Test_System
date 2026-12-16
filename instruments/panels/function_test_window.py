@@ -258,11 +258,9 @@ class FunctionTestWindow(InstrumentPanelBase):
         analog = QGroupBox("Analog_Output Test")
         analog_layout = QGridLayout(analog)
         analog_layout.setColumnStretch(2, 1)
-        self.check_bgr_button = QPushButton("Check BGR Current")
+        self.check_bgr_button = QPushButton("Check BGR")
         self.check_bgr_button.setToolTip("電流 (µA) = 量測電壓 (V) ÷ RL (Ω) × 1,000,000")
-        self.check_bgr_button.setFixedSize(
-            max(130, self.check_bgr_button.sizeHint().width()), 30
-        )
+        self.check_bgr_button.setFixedSize(130, 30)
         self.check_bgr_button.clicked.connect(self._check_bgr_current)
         bgr_controls = QVBoxLayout()
         bgr_controls.addWidget(self.check_bgr_button)
