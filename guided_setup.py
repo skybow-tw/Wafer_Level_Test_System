@@ -191,6 +191,14 @@ QAbstractButton[illustratedChoice="true"]:checked:hover {
     background-color: #106EBE;
     border-color: #106EBE;
 }
+QPushButton[proberChoice="true"]:hover {
+    background-color: #F0F7FD;
+    color: #000000;
+}
+QPushButton[proberChoice="true"]:checked:hover {
+    background-color: #69A8DA;
+    color: #000000;
+}
 """
 
 
@@ -638,6 +646,7 @@ class GuidedSetupWindow(QMainWindow):
             button = QPushButton(label)
             button.setCheckable(True)
             button.setProperty("setupChoice", "true")
+            button.setProperty("proberChoice", "true")
             icon_factory = {
                 ProberType.MPI_TP80: _tp80_icon,
                 ProberType.SUSS: _suss_icon,
