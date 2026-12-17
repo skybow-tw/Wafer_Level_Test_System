@@ -981,7 +981,9 @@ class FunctionTestWindow(InstrumentPanelBase):
                 self._register_indicators[check][0], passed
             )
             result = "Register check failed" if self._register_has_failure else "Register map complete"
-            self._register_indicators[check][1].setToolTip(error or result)
+            label = self._register_indicators[check][1]
+            label.setText("PASS" if passed else "FAIL")
+            label.setToolTip(error or result)
         elif check == "EN_OP":
             if not error:
                 self._sync_checks_enabled = True
@@ -993,7 +995,9 @@ class FunctionTestWindow(InstrumentPanelBase):
                 self._write_read_status[check] = (status, frequency)
             for table_check, outcome in zip(_REGISTER_READS, (status, frequency)):
                 lamp, label = self._register_indicators[table_check]
-                self._set_indicator(lamp, not error and outcome == "PASS")
+                passed = not error and outcome == "PASS"
+                self._set_indicator(lamp, passed)
+                label.setText("PASS" if passed else "FAIL")
                 label.setToolTip(error or outcome)
             (self._active_sequence or self.spi_test_button).setToolTip(
                 error or f"{check}: Digital {status}, Analog {frequency}"
