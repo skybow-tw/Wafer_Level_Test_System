@@ -356,33 +356,26 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._dac_table.setHorizontalHeaderLabels(("Code", "VL (V)", "VH (V)", "VREF (V)"))
         self._dac_table.verticalHeader().hide()
         self._dac_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self._dac_table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._dac_table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
         self._dac_table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         header = self._dac_table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
         self._dac_table.ensurePolished()
         for column in range(self._dac_table.columnCount()):
             self._dac_table.setColumnWidth(column, max(76, header.sectionSizeHint(column)))
-        self._dac_voltage_displays: list[list[QLCDNumber]] = []
         for row, code in enumerate(_DAC_CODES):
             code_item = QTableWidgetItem(code)
             code_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             self._dac_table.setItem(row, 0, code_item)
-            displays = []
             for column in range(1, 4):
-                cell = QWidget(self._dac_table)
-                cell_layout = QHBoxLayout(cell)
-                cell_layout.setContentsMargins(0, 0, 0, 0)
-                display = self._make_analog_display(cell, "0.000")
-                cell_layout.addWidget(display, alignment=Qt.AlignmentFlag.AlignCenter)
-                displays.append(display)
-                self._dac_table.setCellWidget(row, column, cell)
+                item = QTableWidgetItem("0.000")
+                item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                self._dac_table.setItem(row, column, item)
             self._dac_table.setRowHeight(row, 30)
-            self._dac_voltage_displays.append(displays)
         frame = 2 * self._dac_table.frameWidth()
         self._dac_table.setFixedSize(
-            header.length() + frame,
-            header.sizeHint().height() + self._dac_table.verticalHeader().length() + frame,
+            header.length() + self._dac_table.verticalScrollBar().sizeHint().width() + frame,
+            header.sizeHint().height() + 3 * self._dac_table.rowHeight(0) + frame,
         )
         analog_layout.addWidget(self._dac_table, 2, 1, 1, 2, Qt.AlignmentFlag.AlignLeft)
         sections.addWidget(analog, alignment=Qt.AlignmentFlag.AlignLeft)
@@ -558,8 +551,8 @@ class FunctionTestWindow(InstrumentPanelBase):
         if not self._begin_analog_check():
             return
         self._dac_measurements = None
-        for display in (display for row in self._dac_voltage_displays for display in row):
-            display.display("--")
+        for row in range(self._dac_table.rowCount()):
+            self._set_dac_row_text(row, ("--", "--", "--"))
         Thread(target=self._read_dac_voltages, daemon=True).start()
 
     def _update_bgr_current(self, index: int) -> None:
@@ -667,8 +660,11 @@ class FunctionTestWindow(InstrumentPanelBase):
 
     @Slot(int, object)
     def _apply_dac_row(self, index: int, voltages: list[float]) -> None:
-        for display, voltage in zip(self._dac_voltage_displays[index], voltages):
-            display.display(f"{voltage:.3f}")
+        self._set_dac_row_text(index, tuple(f"{voltage:.3f}" for voltage in voltages))
+
+    def _set_dac_row_text(self, row: int, values: tuple[str, ...]) -> None:
+        for column, value in enumerate(values, 1):
+            self._dac_table.item(row, column).setText(value)
 
     @Slot(object, str)
     def _apply_dac_result(self, values: list[list[float]], error: str) -> None:

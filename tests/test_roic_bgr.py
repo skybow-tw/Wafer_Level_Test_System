@@ -49,6 +49,14 @@ class BgrMeasurementTest(unittest.TestCase):
             parent=self.parent, work_dir=Path(self._work_dir.name), tcp_client=self.client
         )
 
+    def _dac_values(self) -> list[list[float]]:
+        table = self.window._dac_table
+        return [
+            [float(table.item(row, column).text()) for column in range(1, table.columnCount())]
+            for row in range(table.rowCount())
+        ]
+
+
     def tearDown(self) -> None:
         self.window.close()
         self.parent.close()
@@ -397,7 +405,7 @@ class BgrMeasurementTest(unittest.TestCase):
             [0.50, 1.00, 1.99, 4.00],
         )
         self.assertEqual(
-            [[display.value() for display in row] for row in self.window._dac_voltage_displays],
+            self._dac_values(),
             [[0] * 3] * 5,
         )
         combo = self.window._bgr_resistance_combo
@@ -435,7 +443,7 @@ class BgrMeasurementTest(unittest.TestCase):
 
         def record_displayed_rows(_seconds: int) -> None:
             displayed_rows.append([
-                row[0].value() for row in self.window._dac_voltage_displays
+                row[0] for row in self._dac_values()
             ])
 
         with (
@@ -474,7 +482,7 @@ class BgrMeasurementTest(unittest.TestCase):
             "PI5, SPI_WrtRegMap_Dig,0x31,0x01\n",
         ])
         self.assertEqual(
-            [[display.value() for display in row] for row in self.window._dac_voltage_displays],
+            self._dac_values(),
             [[0.8, 2.2, 1.47]] * 4 + [[0.9, 2.3, 1.57]],
         )
 
@@ -554,7 +562,7 @@ class BgrMeasurementTest(unittest.TestCase):
         )
         self.assertIsNone(self.window._active_sequence)
         self.assertEqual(
-            [[display.value() for display in row] for row in self.window._dac_voltage_displays],
+            self._dac_values(),
             [[0.8, 2.2, 1.47]] * 4 + [[0.9, 2.3, 1.57]],
         )
 
@@ -563,15 +571,19 @@ class BgrMeasurementTest(unittest.TestCase):
         self.window.show()
         self.app.processEvents()
         content = self.window.centralWidget()
-        last_dac_value = self.window._dac_voltage_displays[-1][-1]
+        dac_table = self.window._dac_table
         self.assertTrue(content.rect().contains(
-            last_dac_value.mapTo(content, last_dac_value.rect().bottomRight())
+            dac_table.mapTo(content, dac_table.rect().bottomRight())
         ))
+        self.assertEqual(dac_table.rowAt(dac_table.viewport().height() - 1), 2)
+        scrollbar = dac_table.verticalScrollBar()
+        self.assertGreater(scrollbar.maximum(), 0)
+        scrollbar.setValue(scrollbar.maximum())
+        self.assertEqual(dac_table.rowAt(dac_table.viewport().height() - 1), 4)
         bgr_last = next(
             label for label in self.window.findChildren(QLabel)
             if label.text() == "4uA:"
         )
-        dac_table = self.window._dac_table
         self.assertEqual(
             [dac_table.horizontalHeaderItem(column).text() for column in range(dac_table.columnCount())],
             ["Code", "VL (V)", "VH (V)", "VREF (V)"],
