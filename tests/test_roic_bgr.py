@@ -440,8 +440,11 @@ class BgrMeasurementTest(unittest.TestCase):
         ):
             self.window._read_dac_voltages()
         self.assertEqual(read_daq.call_count, 2)
-        wait.assert_called_once_with(1)
+        self.assertEqual(wait.call_args_list, [unittest.mock.call(1), unittest.mock.call(1)])
         self.assertEqual(self.client.sent, [
+            "PI5, SPI_WrtRegMap_Dig,0x2E,0x00\n",
+            "PI5, SPI_WrtRegMap_Dig,0x2F,0x00\n",
+            "PI5, SPI_WrtRegMap_Dig,0x30,0x00\n",
             "PI5, SPI_WrtRegMap_Dig,0x2E,0xFF\n",
             "PI5, SPI_WrtRegMap_Dig,0x2F,0xFF\n",
             "PI5, SPI_WrtRegMap_Dig,0x30,0xFF\n",
@@ -498,6 +501,9 @@ class BgrMeasurementTest(unittest.TestCase):
                 "PI5, SetBGR_1uA", "DAQ",
                 "PI5, SetBGR_2uA", "DAQ",
                 "PI5, SetBGR_4uA", "DAQ",
+                "PI5, SPI_WrtRegMap_Dig,0x2E,0x00",
+                "PI5, SPI_WrtRegMap_Dig,0x2F,0x00",
+                "PI5, SPI_WrtRegMap_Dig,0x30,0x00",
                 "DAQ",
                 "PI5, SPI_WrtRegMap_Dig,0x2E,0xFF",
                 "PI5, SPI_WrtRegMap_Dig,0x2F,0xFF",
