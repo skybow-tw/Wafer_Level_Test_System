@@ -261,9 +261,13 @@ class FunctionTestWindow(InstrumentPanelBase):
             self._register_indicators[check] = (lamp, status)
             self._set_indicator(lamp, None)
             column_layout.addLayout(register_buttons)
-            table = self._make_register_table(register_map)
+            digital = check == "Read_Digital"
+            table = self._make_register_table(register_map, expand_width=digital)
             self._register_tables[check] = table
-            column_layout.addWidget(table, alignment=Qt.AlignmentFlag.AlignRight)
+            if digital:
+                column_layout.addWidget(table)
+            else:
+                column_layout.addWidget(table, alignment=Qt.AlignmentFlag.AlignRight)
             register_tables.addLayout(column_layout)
         register_tables.addStretch()
         register_layout.addLayout(register_tables)
@@ -389,7 +393,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         return display
 
     @staticmethod
-    def _make_register_table(parent: QWidget) -> QTableWidget:
+    def _make_register_table(parent: QWidget, *, expand_width: bool = False) -> QTableWidget:
         table = QTableWidget(0, 3, parent)
         table.setHorizontalHeaderLabels(("Address", "Default", "Read"))
         header = table.horizontalHeader()
@@ -405,10 +409,15 @@ class FunctionTestWindow(InstrumentPanelBase):
         for column in range(table.columnCount()):
             table.setColumnWidth(column, 85)
         frame = 2 * table.frameWidth()
-        table.setFixedSize(
-            header.length() + table.verticalScrollBar().sizeHint().width() + frame,
-            header.sizeHint().height() + 3 * table.verticalHeader().defaultSectionSize() + frame,
+        width = header.length() + table.verticalScrollBar().sizeHint().width() + frame
+        table.setFixedHeight(
+            header.sizeHint().height() + 3 * table.verticalHeader().defaultSectionSize() + frame
         )
+        if expand_width:
+            table.setMinimumWidth(width)
+            header.setStretchLastSection(True)
+        else:
+            table.setFixedWidth(width)
         return table
 
     def start_standalone(self) -> None:

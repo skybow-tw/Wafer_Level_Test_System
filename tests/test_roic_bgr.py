@@ -572,6 +572,12 @@ class BgrMeasurementTest(unittest.TestCase):
             )
 
         combo = self.window._spi_test_combo
+        self.assertEqual(
+            combo.mapToGlobal(combo.rect().topLeft()).x(),
+            self.window._register_tables["Read_Digital"].mapToGlobal(
+                self.window._register_tables["Read_Digital"].rect().topLeft()
+            ).x(),
+        )
         for index, command in enumerate(("Read_Digital", "Read_Analog", "Write_FF", "Write_00")):
             with self.subTest(command=command):
                 combo.setCurrentIndex(index)
