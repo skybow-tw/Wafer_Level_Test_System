@@ -13,7 +13,7 @@ from threading import Event, Thread
 from time import monotonic, sleep
 
 from PySide6.QtCharts import QCategoryAxis, QChart, QChartView, QLineSeries, QValueAxis
-from PySide6.QtCore import Qt, Signal, Slot, QTimer
+from PySide6.QtCore import QMargins, Qt, Signal, Slot, QTimer
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -357,7 +357,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._dac_table.setHorizontalHeaderLabels(("Code", "VL (V)", "VH (V)", "VREF (V)"))
         self._dac_table.verticalHeader().hide()
         self._dac_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self._dac_table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+        self._dac_table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._dac_table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         header = self._dac_table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
@@ -375,8 +375,8 @@ class FunctionTestWindow(InstrumentPanelBase):
             self._dac_table.setRowHeight(row, 30)
         frame = 2 * self._dac_table.frameWidth()
         self._dac_table.setFixedSize(
-            header.length() + self._dac_table.verticalScrollBar().sizeHint().width() + frame,
-            header.sizeHint().height() + 3 * self._dac_table.rowHeight(0) + frame,
+            header.length() + frame,
+            header.sizeHint().height() + self._dac_table.verticalHeader().length() + frame,
         )
         dac_results = QHBoxLayout()
         dac_results.addWidget(self._dac_table, alignment=Qt.AlignmentFlag.AlignTop)
@@ -397,6 +397,8 @@ class FunctionTestWindow(InstrumentPanelBase):
 
     def _make_dac_chart(self) -> QChartView:
         chart = QChart()
+        chart.setMargins(QMargins(6, 2, 6, 4))
+        chart.layout().setContentsMargins(0, 0, 0, 0)
         code_axis = QCategoryAxis()
         code_axis.setStartValue(-1)
         code_axis.setLabelsPosition(QCategoryAxis.AxisLabelsPosition.AxisLabelsPositionOnValue)
@@ -418,7 +420,12 @@ class FunctionTestWindow(InstrumentPanelBase):
             series.attachAxis(code_axis)
             series.attachAxis(self._dac_voltage_axis)
             self._dac_series.append(series)
-        chart.legend().setAlignment(Qt.AlignmentFlag.AlignTop)
+        legend = chart.legend()
+        legend.setAlignment(Qt.AlignmentFlag.AlignTop)
+        legend.setContentsMargins(0, 0, 0, 0)
+        font = legend.font()
+        font.setPointSize(8)
+        legend.setFont(font)
         view = QChartView(chart)
         view.setRenderHint(QPainter.RenderHint.Antialiasing)
         view.setFixedSize(400, 200)

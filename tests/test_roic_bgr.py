@@ -586,11 +586,8 @@ class BgrMeasurementTest(unittest.TestCase):
         self.assertTrue(content.rect().contains(
             dac_table.mapTo(content, dac_table.rect().bottomRight())
         ))
-        self.assertEqual(dac_table.rowAt(dac_table.viewport().height() - 1), 2)
-        scrollbar = dac_table.verticalScrollBar()
-        self.assertGreater(scrollbar.maximum(), 0)
-        scrollbar.setValue(scrollbar.maximum())
         self.assertEqual(dac_table.rowAt(dac_table.viewport().height() - 1), 4)
+        self.assertFalse(dac_table.verticalScrollBar().isVisible())
         bgr_last = next(
             label for label in self.window.findChildren(QLabel)
             if label.text() == "4uA:"
