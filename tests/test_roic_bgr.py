@@ -431,15 +431,25 @@ class BgrMeasurementTest(unittest.TestCase):
         self.assertEqual(len(self.client.replies), 0)
 
     def test_dac_check_reads_only_dac_channels(self) -> None:
+        displayed_rows = []
+
+        def record_displayed_rows(_seconds: int) -> None:
+            displayed_rows.append([
+                row[0].value() for row in self.window._dac_voltage_displays
+            ])
+
         with (
             patch("instruments.panels.function_test_window.read_roic_voltages", side_effect=[
                 *([[0, 0, 0, 0, 0.8, 2.2, 1.47]] * 4),
                 [0, 0, 0, 0, 0.9, 2.3, 1.57],
             ]) as read_daq,
-            patch("instruments.panels.function_test_window.sleep") as wait,
+            patch("instruments.panels.function_test_window.sleep",
+                  side_effect=record_displayed_rows) as wait,
         ):
             self.window._read_dac_voltages()
         self.assertEqual(read_daq.call_count, 5)
+        self.assertEqual(displayed_rows, [[0.8] * index + [0.0] * (5 - index)
+                                          for index in range(5)])
         self.assertEqual(wait.call_args_list, [unittest.mock.call(1)] * 5)
         self.assertEqual(self.client.sent, [
             "PI5, SPI_WrtRegMap_Dig,0x2E,0x00\n",

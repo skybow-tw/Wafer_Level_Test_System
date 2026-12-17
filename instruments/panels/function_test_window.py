@@ -75,6 +75,7 @@ class FunctionTestWindow(InstrumentPanelBase):
     _write_read_row_received = Signal(str, str, str, str, str, bool)
     _bgr_voltage_received = Signal(int, float)
     _bgr_finished = Signal(str)
+    _dac_row_received = Signal(int, object)
     _dac_finished = Signal(object, str)
     _standalone_finished = Signal(str, str, str, str)
 
@@ -119,6 +120,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._analog_reading = False
         self._bgr_voltage_received.connect(self._apply_bgr_voltage)
         self._bgr_finished.connect(self._apply_bgr_finished)
+        self._dac_row_received.connect(self._apply_dac_row)
         self._dac_finished.connect(self._apply_dac_result)
         root = QWidget(self)
         layout = QHBoxLayout(root)
@@ -547,6 +549,7 @@ class FunctionTestWindow(InstrumentPanelBase):
     def _check_dac(self) -> None:
         if not self._begin_analog_check():
             return
+        self._dac_measurements = None
         for display in (display for row in self._dac_voltage_displays for display in row):
             display.display("--")
         Thread(target=self._read_dac_voltages, daemon=True).start()
@@ -599,7 +602,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             )
             addresses = ("0x2E", "0x2F", "0x30")
             measurements = []
-            for code in _DAC_CODES:
+            for index, code in enumerate(_DAC_CODES):
                 for address in addresses:
                     client.send(f"PI5, SPI_WrtRegMap_Dig,{address},{code}\n")
                 client.send("PI5, SPI_WrtRegMap_Dig,0x31,0x01\n")
@@ -607,7 +610,9 @@ class FunctionTestWindow(InstrumentPanelBase):
                 readings = read_roic_voltages(device)
                 if len(readings) != 7:
                     raise RuntimeError("Expected seven voltage readings from NI DAQ.")
-                measurements.append(readings[4:7])
+                voltages = readings[4:7]
+                measurements.append(voltages)
+                self._dac_row_received.emit(index, voltages)
         except Exception as exc:
             self._dac_finished.emit([], str(exc))
         else:
@@ -652,14 +657,16 @@ class FunctionTestWindow(InstrumentPanelBase):
         if error:
             QMessageBox.warning(self, "BGR current check failed", error)
 
+    @Slot(int, object)
+    def _apply_dac_row(self, index: int, voltages: list[float]) -> None:
+        for display, voltage in zip(self._dac_voltage_displays[index], voltages):
+            display.display(f"{voltage:.3f}")
+
     @Slot(object, str)
     def _apply_dac_result(self, values: list[list[float]], error: str) -> None:
         self._analog_reading = False
         if not error:
             self._dac_measurements = values
-            for displays, readings in zip(self._dac_voltage_displays, values):
-                for display, value in zip(displays, readings):
-                    display.display(f"{value:.3f}")
         if self._active_sequence is not None:
             if error:
                 self._finish_sequence("DAC", error)
