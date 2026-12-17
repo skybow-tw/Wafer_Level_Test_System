@@ -596,12 +596,14 @@ class FunctionTestWindow(InstrumentPanelBase):
             addresses = ("0x2E", "0x2F", "0x30")
             for address in addresses:
                 client.send(f"PI5, SPI_WrtRegMap_Dig,{address},0x00\n")
+            client.send("PI5, SPI_WrtRegMap_Dig,0x31,0x01\n")
             sleep(1)
             first = read_roic_voltages(device)
             if len(first) != 7:
                 raise RuntimeError("Expected seven voltage readings from NI DAQ.")
             for address in addresses:
                 client.send(f"PI5, SPI_WrtRegMap_Dig,{address},0xFF\n")
+            client.send("PI5, SPI_WrtRegMap_Dig,0x31,0x01\n")
             sleep(1)
             second = read_roic_voltages(device)
             if len(second) != 7:

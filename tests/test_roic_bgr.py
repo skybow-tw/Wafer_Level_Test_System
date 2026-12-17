@@ -445,9 +445,11 @@ class BgrMeasurementTest(unittest.TestCase):
             "PI5, SPI_WrtRegMap_Dig,0x2E,0x00\n",
             "PI5, SPI_WrtRegMap_Dig,0x2F,0x00\n",
             "PI5, SPI_WrtRegMap_Dig,0x30,0x00\n",
+            "PI5, SPI_WrtRegMap_Dig,0x31,0x01\n",
             "PI5, SPI_WrtRegMap_Dig,0x2E,0xFF\n",
             "PI5, SPI_WrtRegMap_Dig,0x2F,0xFF\n",
             "PI5, SPI_WrtRegMap_Dig,0x30,0xFF\n",
+            "PI5, SPI_WrtRegMap_Dig,0x31,0x01\n",
         ])
         self.assertEqual(
             [[display.value() for display in row] for row in self.window._dac_voltage_displays],
@@ -504,10 +506,12 @@ class BgrMeasurementTest(unittest.TestCase):
                 "PI5, SPI_WrtRegMap_Dig,0x2E,0x00",
                 "PI5, SPI_WrtRegMap_Dig,0x2F,0x00",
                 "PI5, SPI_WrtRegMap_Dig,0x30,0x00",
+                "PI5, SPI_WrtRegMap_Dig,0x31,0x01",
                 "DAQ",
                 "PI5, SPI_WrtRegMap_Dig,0x2E,0xFF",
                 "PI5, SPI_WrtRegMap_Dig,0x2F,0xFF",
                 "PI5, SPI_WrtRegMap_Dig,0x30,0xFF",
+                "PI5, SPI_WrtRegMap_Dig,0x31,0x01",
                 "DAQ",
             ],
         )
