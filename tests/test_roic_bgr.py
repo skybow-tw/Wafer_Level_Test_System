@@ -571,38 +571,21 @@ class BgrMeasurementTest(unittest.TestCase):
             label for label in self.window.findChildren(QLabel)
             if label.text() == "4uA:"
         )
-        dac_first = next(
-            label for label in self.window.findChildren(QLabel)
-            if label.text() == "code:0x00 => "
+        dac_table = self.window._dac_table
+        self.assertEqual(
+            [dac_table.horizontalHeaderItem(column).text() for column in range(dac_table.columnCount())],
+            ["Code", "VL (V)", "VH (V)", "VREF (V)"],
         )
         self.assertEqual(
-            [
-                label.text() for label in self.window.findChildren(QLabel)
-                if label.text() in {"VH:", "VREF:", "VL:"}
-            ],
-            ["VL:", "VH:", "VREF:"] * 5,
+            [dac_table.item(row, 0).text() for row in range(dac_table.rowCount())],
+            ["0x00", "0x40", "0x80", "0xBF", "0xFF"],
         )
-        self.assertEqual(
-            [label.text() for label in self.window.findChildren(QLabel)
-             if label.text().startswith("code:")],
-            [f"code:{code} => " for code in ("0x00", "0x40", "0x80", "0xBF", "0xFF")],
-        )
-        analog_layout = dac_first.parentWidget().layout()
-        for row, code in enumerate(("0x00", "0x40", "0x80", "0xBF", "0xFF"), 2):
-            dac_row = analog_layout.itemAtPosition(row, 1).layout()
-            labels = [item.widget().text() for index in range(dac_row.count())
-                      if (item := dac_row.itemAt(index)).widget() is not None
-                      and isinstance(item.widget(), QLabel)]
-            self.assertEqual(
-                labels,
-                [f"code:{code} => ", "VL:", "V", ",", "VH:", "V", ",", "VREF:", "V"],
-            )
         y = lambda widget: widget.mapTo(self.window, widget.rect().topLeft()).y()
         x = lambda widget: widget.mapTo(self.window, widget.rect().topLeft()).x()
         self.assertLess(y(bgr_last), y(self.window.check_dac_button))
-        self.assertEqual(y(self.window.check_dac_button), y(dac_first))
+        self.assertEqual(y(self.window.check_dac_button), y(dac_table))
         self.assertLess(x(self.window.check_bgr_button), x(bgr_last))
-        self.assertLess(x(self.window.check_dac_button), x(dac_first))
+        self.assertLess(x(self.window.check_dac_button), x(dac_table))
         self.assertEqual(
             len(self.window._bgr_resistance_combo.parent().findChildren(
                 type(self.window._bgr_resistance_combo)

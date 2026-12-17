@@ -351,32 +351,40 @@ class FunctionTestWindow(InstrumentPanelBase):
         self.check_dac_button.setFixedSize(130, 30)
         self.check_dac_button.clicked.connect(self._check_dac)
         analog_layout.addWidget(self.check_dac_button, 2, 0, 2, 1, Qt.AlignmentFlag.AlignTop)
+        self._dac_table = QTableWidget(len(_DAC_CODES), 4, analog)
+        self._dac_table.setAccessibleName("DAC voltage readings")
+        self._dac_table.setHorizontalHeaderLabels(("Code", "VL (V)", "VH (V)", "VREF (V)"))
+        self._dac_table.verticalHeader().hide()
+        self._dac_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self._dac_table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._dac_table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        header = self._dac_table.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
+        self._dac_table.ensurePolished()
+        for column in range(self._dac_table.columnCount()):
+            self._dac_table.setColumnWidth(column, max(76, header.sectionSizeHint(column)))
         self._dac_voltage_displays: list[list[QLCDNumber]] = []
-        for row, code in enumerate(_DAC_CODES, 2):
-            dac_row = QHBoxLayout()
-            dac_row.setContentsMargins(0, 0, 0, 0)
-            dac_row.setSpacing(2)
-            code_label = QLabel(f"code:{code} => ")
-            code_label.setStyleSheet(_TRANSPARENT_LABEL)
-            dac_row.addWidget(code_label)
-            displays: list[QLCDNumber] = []
-            for name in ("VL", "VH", "VREF"):
-                display = self._make_analog_display(analog, "0.000")
+        for row, code in enumerate(_DAC_CODES):
+            code_item = QTableWidgetItem(code)
+            code_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            self._dac_table.setItem(row, 0, code_item)
+            displays = []
+            for column in range(1, 4):
+                cell = QWidget(self._dac_table)
+                cell_layout = QHBoxLayout(cell)
+                cell_layout.setContentsMargins(0, 0, 0, 0)
+                display = self._make_analog_display(cell, "0.000")
+                cell_layout.addWidget(display, alignment=Qt.AlignmentFlag.AlignCenter)
                 displays.append(display)
-                unit = QLabel("V")
-                unit.setStyleSheet(_TRANSPARENT_LABEL)
-                name_label = QLabel(f"{name}:")
-                name_label.setStyleSheet(_TRANSPARENT_LABEL)
-                dac_row.addWidget(name_label)
-                dac_row.addWidget(display)
-                dac_row.addWidget(unit)
-                if name != "VREF":
-                    separator = QLabel(",")
-                    separator.setStyleSheet(_TRANSPARENT_LABEL)
-                    dac_row.addWidget(separator)
-            dac_row.addStretch()
+                self._dac_table.setCellWidget(row, column, cell)
+            self._dac_table.setRowHeight(row, 30)
             self._dac_voltage_displays.append(displays)
-            analog_layout.addLayout(dac_row, row, 1, 1, 2)
+        frame = 2 * self._dac_table.frameWidth()
+        self._dac_table.setFixedSize(
+            header.length() + frame,
+            header.sizeHint().height() + self._dac_table.verticalHeader().length() + frame,
+        )
+        analog_layout.addWidget(self._dac_table, 2, 1, 1, 2, Qt.AlignmentFlag.AlignLeft)
         sections.addWidget(analog, alignment=Qt.AlignmentFlag.AlignLeft)
         sections.addStretch()
         self.setCentralWidget(root)
