@@ -45,6 +45,7 @@ _CLOCK_UNITS = {"PCLK_Check": "MHz", "V_SYNC_Check": "Hz", "H_SYNC_Check": "kHz"
 _WRITE_REPLY = re.compile(rb"(Write_FF|Write_00),Digital,(PASS|FAIL),Analog,(PASS|FAIL)")
 _TRANSPARENT_LABEL = "background-color: transparent;"
 _BGR_TARGETS = ("0.5", "1", "2", "4")
+_DAC_CODES = ("0x00", "0x40", "0x80", "0xBF", "0xFF")
 _STANDALONE_TIMEOUT_MS = 11_000
 logger = logging.getLogger(__name__)
 _REGISTER_READS = {
@@ -100,7 +101,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._current_checks: tuple[str, ...] = ()
         self._pclk_frequency_mhz: str | None = None
         self._sync_frequencies_hz: dict[str, str] = {}
-        self._dac_measurements: tuple[list[float], list[float]] | None = None
+        self._dac_measurements: list[list[float]] | None = None
         self._write_read_status: dict[str, tuple[str, str]] = {}
         self._write_read_rows: dict[str, dict[str, list[tuple[str, str, str]]]] = {}
         self._read_register_snapshot: dict[str, list[tuple[str, str, str]]] | None = None
@@ -349,7 +350,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         self.check_dac_button.clicked.connect(self._check_dac)
         analog_layout.addWidget(self.check_dac_button, 2, 0, 2, 1, Qt.AlignmentFlag.AlignTop)
         self._dac_voltage_displays: list[list[QLCDNumber]] = []
-        for row, code in enumerate(("0x00", "0xFF"), 2):
+        for row, code in enumerate(_DAC_CODES, 2):
             dac_row = QHBoxLayout()
             dac_row.setContentsMargins(0, 0, 0, 0)
             dac_row.setSpacing(2)
@@ -594,24 +595,20 @@ class FunctionTestWindow(InstrumentPanelBase):
                 else self._roic_settings.get_daq_device()
             )
             addresses = ("0x2E", "0x2F", "0x30")
-            for address in addresses:
-                client.send(f"PI5, SPI_WrtRegMap_Dig,{address},0x00\n")
-            client.send("PI5, SPI_WrtRegMap_Dig,0x31,0x01\n")
-            sleep(1)
-            first = read_roic_voltages(device)
-            if len(first) != 7:
-                raise RuntimeError("Expected seven voltage readings from NI DAQ.")
-            for address in addresses:
-                client.send(f"PI5, SPI_WrtRegMap_Dig,{address},0xFF\n")
-            client.send("PI5, SPI_WrtRegMap_Dig,0x31,0x01\n")
-            sleep(1)
-            second = read_roic_voltages(device)
-            if len(second) != 7:
-                raise RuntimeError("Expected seven voltage readings from NI DAQ.")
+            measurements = []
+            for code in _DAC_CODES:
+                for address in addresses:
+                    client.send(f"PI5, SPI_WrtRegMap_Dig,{address},{code}\n")
+                client.send("PI5, SPI_WrtRegMap_Dig,0x31,0x01\n")
+                sleep(1)
+                readings = read_roic_voltages(device)
+                if len(readings) != 7:
+                    raise RuntimeError("Expected seven voltage readings from NI DAQ.")
+                measurements.append(readings[4:7])
         except Exception as exc:
             self._dac_finished.emit([], str(exc))
         else:
-            self._dac_finished.emit((first[4:7], second[4:7]), "")
+            self._dac_finished.emit(measurements, "")
 
     def _wait_for_bgr_ack(self, client: BmtTcpClient) -> None:
         deadline = monotonic() + 5
@@ -653,7 +650,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             QMessageBox.warning(self, "BGR current check failed", error)
 
     @Slot(object, str)
-    def _apply_dac_result(self, values: tuple[list[float], list[float]], error: str) -> None:
+    def _apply_dac_result(self, values: list[list[float]], error: str) -> None:
         self._analog_reading = False
         if not error:
             self._dac_measurements = values
@@ -1127,13 +1124,13 @@ class FunctionTestWindow(InstrumentPanelBase):
                     ])
             if "DAC" in self._current_checks:
                 writer.writerow(["DAC"])
-                writer.writerow(["Channel", "0x00 (V)", "0xFF (V)"])
-                first, second = self._dac_measurements or ([], [])
+                writer.writerow(["Channel", *(f"{code} (V)" for code in _DAC_CODES)])
+                measurements = self._dac_measurements or [[] for _ in _DAC_CODES]
                 for index, channel in enumerate(("VL", "VH", "VREF")):
                     writer.writerow([
                         channel,
-                        f"{first[index]:.3f}" if len(first) > index else "",
-                        f"{second[index]:.3f}" if len(second) > index else "",
+                        *(f"{values[index]:.3f}" if len(values) > index else ""
+                          for values in measurements),
                     ])
 
     @staticmethod

@@ -177,7 +177,7 @@ class BgrMeasurementTest(unittest.TestCase):
         )
         self.window._sync_frequencies_hz = {"V_SYNC_Check": "60", "H_SYNC_Check": "12000"}
         self.window._bgr_voltages = [0.005, 0.01, 0.02, 0.04]
-        self.window._dac_measurements = ([0.8, 2.2, 1.47], [0.9, 2.3, 1.57])
+        self.window._dac_measurements = [[0.8, 2.2, 1.47]] * 4 + [[0.9, 2.3, 1.57]]
         with tempfile.TemporaryDirectory() as directory:
             output = self.window.save_register_measurement(Path(directory), 1, 2)
             with output.open(newline="", encoding="utf-8-sig") as handle:
@@ -190,8 +190,8 @@ class BgrMeasurementTest(unittest.TestCase):
         self.assertIn(["V_SYNC_Check", "60"], rows)
         self.assertIn(["H_SYNC_Check", "12000"], rows)
         self.assertIn(["0.5", "0.005", "0.500"], rows)
-        self.assertIn(["VL", "0.800", "0.900"], rows)
-        self.assertIn(["VREF", "1.470", "1.570"], rows)
+        self.assertIn(["VL", "0.800", "0.800", "0.800", "0.800", "0.900"], rows)
+        self.assertIn(["VREF", "1.470", "1.470", "1.470", "1.470", "1.570"], rows)
 
     def test_write_read_waits_for_digital_and_analog_result(self) -> None:
         self.client.replies = deque([
@@ -398,7 +398,7 @@ class BgrMeasurementTest(unittest.TestCase):
         )
         self.assertEqual(
             [[display.value() for display in row] for row in self.window._dac_voltage_displays],
-            [[0] * 3, [0] * 3],
+            [[0] * 3] * 5,
         )
         combo = self.window._bgr_resistance_combo
         self.assertEqual(combo.currentText(), "10K")
@@ -433,18 +433,30 @@ class BgrMeasurementTest(unittest.TestCase):
     def test_dac_check_reads_only_dac_channels(self) -> None:
         with (
             patch("instruments.panels.function_test_window.read_roic_voltages", side_effect=[
-                [0, 0, 0, 0, 0.8, 2.2, 1.47],
+                *([[0, 0, 0, 0, 0.8, 2.2, 1.47]] * 4),
                 [0, 0, 0, 0, 0.9, 2.3, 1.57],
             ]) as read_daq,
             patch("instruments.panels.function_test_window.sleep") as wait,
         ):
             self.window._read_dac_voltages()
-        self.assertEqual(read_daq.call_count, 2)
-        self.assertEqual(wait.call_args_list, [unittest.mock.call(1), unittest.mock.call(1)])
+        self.assertEqual(read_daq.call_count, 5)
+        self.assertEqual(wait.call_args_list, [unittest.mock.call(1)] * 5)
         self.assertEqual(self.client.sent, [
             "PI5, SPI_WrtRegMap_Dig,0x2E,0x00\n",
             "PI5, SPI_WrtRegMap_Dig,0x2F,0x00\n",
             "PI5, SPI_WrtRegMap_Dig,0x30,0x00\n",
+            "PI5, SPI_WrtRegMap_Dig,0x31,0x01\n",
+            "PI5, SPI_WrtRegMap_Dig,0x2E,0x40\n",
+            "PI5, SPI_WrtRegMap_Dig,0x2F,0x40\n",
+            "PI5, SPI_WrtRegMap_Dig,0x30,0x40\n",
+            "PI5, SPI_WrtRegMap_Dig,0x31,0x01\n",
+            "PI5, SPI_WrtRegMap_Dig,0x2E,0x80\n",
+            "PI5, SPI_WrtRegMap_Dig,0x2F,0x80\n",
+            "PI5, SPI_WrtRegMap_Dig,0x30,0x80\n",
+            "PI5, SPI_WrtRegMap_Dig,0x31,0x01\n",
+            "PI5, SPI_WrtRegMap_Dig,0x2E,0xBF\n",
+            "PI5, SPI_WrtRegMap_Dig,0x2F,0xBF\n",
+            "PI5, SPI_WrtRegMap_Dig,0x30,0xBF\n",
             "PI5, SPI_WrtRegMap_Dig,0x31,0x01\n",
             "PI5, SPI_WrtRegMap_Dig,0x2E,0xFF\n",
             "PI5, SPI_WrtRegMap_Dig,0x2F,0xFF\n",
@@ -453,7 +465,7 @@ class BgrMeasurementTest(unittest.TestCase):
         ])
         self.assertEqual(
             [[display.value() for display in row] for row in self.window._dac_voltage_displays],
-            [[0.8, 2.2, 1.47], [0.9, 2.3, 1.57]],
+            [[0.8, 2.2, 1.47]] * 4 + [[0.9, 2.3, 1.57]],
         )
 
     def test_analog_test_runs_bgr_then_dac_without_enable_output(self) -> None:
@@ -470,7 +482,7 @@ class BgrMeasurementTest(unittest.TestCase):
                 [0, 0.01, 0, 0, 0.8, 2.2, 1.47],
                 [0, 0, 0.02, 0, 0.8, 2.2, 1.47],
                 [0, 0, 0, 0.04, 0.8, 2.2, 1.47],
-                [0, 0, 0, 0, 0.8, 2.2, 1.47],
+                *([[0, 0, 0, 0, 0.8, 2.2, 1.47]] * 4),
                 [0, 0, 0, 0, 0.9, 2.3, 1.57],
             ]
         )
@@ -508,6 +520,21 @@ class BgrMeasurementTest(unittest.TestCase):
                 "PI5, SPI_WrtRegMap_Dig,0x30,0x00",
                 "PI5, SPI_WrtRegMap_Dig,0x31,0x01",
                 "DAQ",
+                "PI5, SPI_WrtRegMap_Dig,0x2E,0x40",
+                "PI5, SPI_WrtRegMap_Dig,0x2F,0x40",
+                "PI5, SPI_WrtRegMap_Dig,0x30,0x40",
+                "PI5, SPI_WrtRegMap_Dig,0x31,0x01",
+                "DAQ",
+                "PI5, SPI_WrtRegMap_Dig,0x2E,0x80",
+                "PI5, SPI_WrtRegMap_Dig,0x2F,0x80",
+                "PI5, SPI_WrtRegMap_Dig,0x30,0x80",
+                "PI5, SPI_WrtRegMap_Dig,0x31,0x01",
+                "DAQ",
+                "PI5, SPI_WrtRegMap_Dig,0x2E,0xBF",
+                "PI5, SPI_WrtRegMap_Dig,0x2F,0xBF",
+                "PI5, SPI_WrtRegMap_Dig,0x30,0xBF",
+                "PI5, SPI_WrtRegMap_Dig,0x31,0x01",
+                "DAQ",
                 "PI5, SPI_WrtRegMap_Dig,0x2E,0xFF",
                 "PI5, SPI_WrtRegMap_Dig,0x2F,0xFF",
                 "PI5, SPI_WrtRegMap_Dig,0x30,0xFF",
@@ -518,7 +545,7 @@ class BgrMeasurementTest(unittest.TestCase):
         self.assertIsNone(self.window._active_sequence)
         self.assertEqual(
             [[display.value() for display in row] for row in self.window._dac_voltage_displays],
-            [[0.8, 2.2, 1.47], [0.9, 2.3, 1.57]],
+            [[0.8, 2.2, 1.47]] * 4 + [[0.9, 2.3, 1.57]],
         )
 
     def test_analog_buttons_are_left_of_measurement_rows(self) -> None:
@@ -537,15 +564,15 @@ class BgrMeasurementTest(unittest.TestCase):
                 label.text() for label in self.window.findChildren(QLabel)
                 if label.text() in {"VH:", "VREF:", "VL:"}
             ],
-            ["VL:", "VH:", "VREF:"] * 2,
+            ["VL:", "VH:", "VREF:"] * 5,
         )
         self.assertEqual(
             [label.text() for label in self.window.findChildren(QLabel)
              if label.text().startswith("code:")],
-            ["code:0x00 => ", "code:0xFF => "],
+            [f"code:{code} => " for code in ("0x00", "0x40", "0x80", "0xBF", "0xFF")],
         )
         analog_layout = dac_first.parentWidget().layout()
-        for row, code in enumerate(("0x00", "0xFF"), 2):
+        for row, code in enumerate(("0x00", "0x40", "0x80", "0xBF", "0xFF"), 2):
             dac_row = analog_layout.itemAtPosition(row, 1).layout()
             labels = [item.widget().text() for index in range(dac_row.count())
                       if (item := dac_row.itemAt(index)).widget() is not None
