@@ -550,10 +550,36 @@ class BgrMeasurementTest(unittest.TestCase):
         self.assertEqual(y(self.window.check_dac_button), y(dac_first))
         self.assertLess(x(self.window.check_bgr_button), x(bgr_last))
         self.assertLess(x(self.window.check_dac_button), x(dac_first))
-        self.assertEqual(len(self.window.findChildren(type(self.window._bgr_resistance_combo))), 1)
+        self.assertEqual(
+            len(self.window._bgr_resistance_combo.parent().findChildren(
+                type(self.window._bgr_resistance_combo)
+            )),
+            1,
+        )
         self.assertGreater(y(self.window._bgr_resistance_combo), y(self.window.check_bgr_button))
         self.assertEqual(self.window.check_bgr_button.text(), "Check BGR")
         self.assertFalse(hasattr(self.window, "enable_output_button"))
+
+
+    def test_spi_test_dispatches_selected_command_and_aligns_lamps(self) -> None:
+        self.window.show()
+        self.app.processEvents()
+        for check, (lamp, _) in self.window._register_indicators.items():
+            table = self.window._register_tables[check]
+            self.assertEqual(
+                lamp.mapToGlobal(lamp.rect().topRight()).x(),
+                table.mapToGlobal(table.rect().topRight()).x(),
+            )
+
+        combo = self.window._spi_test_combo
+        for index, command in enumerate(("Read_Digital", "Read_Analog", "Write_FF", "Write_00")):
+            with self.subTest(command=command):
+                combo.setCurrentIndex(index)
+                with patch.object(self.window, "_send_command") as send:
+                    self.window.spi_test_button.click()
+                send.assert_called_once_with(f"PI5, {command}\n")
+                if command.startswith("Write_"):
+                    self.assertEqual(self.window._write_read_rows[command], {"Reg_Dig": [], "Reg_Ana": []})
 
 
 if __name__ == "__main__":

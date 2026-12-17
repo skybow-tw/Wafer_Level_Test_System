@@ -226,32 +226,44 @@ class FunctionTestWindow(InstrumentPanelBase):
         register_layout.setContentsMargins(10, 4, 10, 8)
         register_layout.setSpacing(4)
         register_tables = QHBoxLayout()
-        self._register_read_buttons = {}
+        self._spi_test_combo = QComboBox(register_map)
+        self._spi_test_combo.setAccessibleName("SPI test command")
+        for label, command in (
+            ("Read Digital", "Read_Digital"),
+            ("Read Analog", "Read_Analog"),
+            ("Write 0xFF", "Write_FF"),
+            ("Write 0x00", "Write_00"),
+        ):
+            self._spi_test_combo.addItem(label, command)
+        self.spi_test_button = QPushButton("SPI Test")
+        self.spi_test_button.setFixedSize(130, 30)
+        self.spi_test_button.clicked.connect(self._run_spi_test)
+        self._command_buttons.append(self.spi_test_button)
         self._register_indicators: dict[str, tuple[QLabel, QLabel]] = {}
         self._register_tables: dict[str, QTableWidget] = {}
-        for label, check in (("Read Digital", "Read_Digital"), ("Read Analog", "Read_Analog")):
+        for check in _REGISTER_READS:
             column_layout = QVBoxLayout()
             column_layout.setSpacing(4)
             register_buttons = QHBoxLayout()
             register_buttons.setSpacing(4)
-            button = self._make_command_button(label, f"PI5, {check}\n")
-            self._register_read_buttons[check] = button
-            register_buttons.addWidget(button)
+            if check == "Read_Digital":
+                register_buttons.addWidget(self._spi_test_combo)
+                register_buttons.addWidget(self.spi_test_button)
+            register_buttons.addStretch()
             lamp = QLabel()
             lamp.setFixedSize(24, 24)
             status = QLabel("PASS")
             status.setStyleSheet(f"{_TRANSPARENT_LABEL} font-size: 9pt;")
             status.ensurePolished()
             status.setFixedWidth(status.fontMetrics().horizontalAdvance("PASS") + 8)
-            register_buttons.addWidget(lamp)
             register_buttons.addWidget(status)
+            register_buttons.addWidget(lamp)
             self._register_indicators[check] = (lamp, status)
             self._set_indicator(lamp, None)
-            register_buttons.addStretch()
             column_layout.addLayout(register_buttons)
             table = self._make_register_table(register_map)
             self._register_tables[check] = table
-            column_layout.addWidget(table, alignment=Qt.AlignmentFlag.AlignLeft)
+            column_layout.addWidget(table, alignment=Qt.AlignmentFlag.AlignRight)
             register_tables.addLayout(column_layout)
         register_tables.addStretch()
         register_layout.addLayout(register_tables)
@@ -752,9 +764,17 @@ class FunctionTestWindow(InstrumentPanelBase):
                 for check, table in self._register_tables.items()
             }
         self._write_read_rows[check] = {"Reg_Dig": [], "Reg_Ana": []}
-        for table in self._register_tables.values():
+        for table_check, table in self._register_tables.items():
             table.setRowCount(0)
+            self._set_indicator(self._register_indicators[table_check][0], None)
         self._send_command(f"PI5, {check}\n")
+
+    def _run_spi_test(self) -> None:
+        check = self._spi_test_combo.currentData()
+        if check in ("Write_FF", "Write_00"):
+            self._write_read_test(check)
+        else:
+            self._send_command(f"PI5, {check}\n")
 
     def _enable_operation(self) -> None:
         """Send EN_OP and wait for the server before enabling sync checks."""
@@ -809,7 +829,7 @@ class FunctionTestWindow(InstrumentPanelBase):
                 self._register_has_failure = False
                 self._register_passed[check] = None
                 self._set_indicator(self._register_indicators[check][0], None)
-                self._register_read_buttons[check].setToolTip("Reading register map...")
+                self._register_indicators[check][1].setToolTip("Reading register map...")
             elif check in self._clock_rows:
                 _, lamp, label = self._clock_rows[check]
                 self._set_indicator(lamp, None)
@@ -952,7 +972,7 @@ class FunctionTestWindow(InstrumentPanelBase):
                 self._register_indicators[check][0], passed
             )
             result = "Register check failed" if self._register_has_failure else "Register map complete"
-            self._register_read_buttons[check].setToolTip(error or result)
+            self._register_indicators[check][1].setToolTip(error or result)
         elif check == "EN_OP":
             if not error:
                 self._sync_checks_enabled = True
@@ -962,7 +982,11 @@ class FunctionTestWindow(InstrumentPanelBase):
         elif check in ("Write_FF", "Write_00"):
             if not error:
                 self._write_read_status[check] = (status, frequency)
-            self.start_button.setToolTip(
+            for table_check, outcome in zip(_REGISTER_READS, (status, frequency)):
+                lamp, label = self._register_indicators[table_check]
+                self._set_indicator(lamp, not error and outcome == "PASS")
+                label.setToolTip(error or outcome)
+            (self._active_sequence or self.spi_test_button).setToolTip(
                 error or f"{check}: Digital {status}, Analog {frequency}"
             )
         if self._active_sequence is not None:
