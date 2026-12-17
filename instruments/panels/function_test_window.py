@@ -236,7 +236,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         ):
             self._spi_test_combo.addItem(label, command)
         self.spi_test_button = QPushButton("SPI Test")
-        self.spi_test_button.setFixedSize(130, 30)
+        self.spi_test_button.setFixedSize(120, 30)
         self.spi_test_button.clicked.connect(self._run_spi_test)
         self._command_buttons.append(self.spi_test_button)
         self._register_indicators: dict[str, tuple[QLabel, QLabel]] = {}
