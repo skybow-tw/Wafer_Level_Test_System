@@ -549,8 +549,14 @@ class BgrMeasurementTest(unittest.TestCase):
         )
 
     def test_analog_buttons_are_left_of_measurement_rows(self) -> None:
+        self.window.statusBar().showMessage("Saved")
         self.window.show()
         self.app.processEvents()
+        content = self.window.centralWidget()
+        last_dac_value = self.window._dac_voltage_displays[-1][-1]
+        self.assertTrue(content.rect().contains(
+            last_dac_value.mapTo(content, last_dac_value.rect().bottomRight())
+        ))
         bgr_last = next(
             label for label in self.window.findChildren(QLabel)
             if label.text() == "4uA:"

@@ -378,9 +378,12 @@ class FunctionTestWindow(InstrumentPanelBase):
         sections.addWidget(analog, alignment=Qt.AlignmentFlag.AlignLeft)
         sections.addStretch()
         self.setCentralWidget(root)
+        status_bar = self.statusBar()
         self.ensurePolished()
+        status_bar.ensurePolished()
         self.setFixedSize(
-            max(850, layout.sizeHint().width()), max(590, layout.minimumSize().height())
+            max(850, layout.sizeHint().width()),
+            max(590, layout.sizeHint().height() + status_bar.sizeHint().height()),
         )
         self._update_command_buttons()
 
