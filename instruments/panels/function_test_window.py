@@ -12,8 +12,9 @@ import re
 from threading import Event, Thread
 from time import monotonic, sleep
 
+from PySide6.QtCharts import QCategoryAxis, QChart, QChartView, QLineSeries, QValueAxis
 from PySide6.QtCore import Qt, Signal, Slot, QTimer
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -350,7 +351,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         self.check_dac_button = QPushButton("Check DAC")
         self.check_dac_button.setFixedSize(130, 30)
         self.check_dac_button.clicked.connect(self._check_dac)
-        analog_layout.addWidget(self.check_dac_button, 2, 0, 2, 1, Qt.AlignmentFlag.AlignTop)
+        analog_layout.addWidget(self.check_dac_button, 2, 0, Qt.AlignmentFlag.AlignLeft)
         self._dac_table = QTableWidget(len(_DAC_CODES), 4, analog)
         self._dac_table.setAccessibleName("DAC voltage readings")
         self._dac_table.setHorizontalHeaderLabels(("Code", "VL (V)", "VH (V)", "VREF (V)"))
@@ -377,7 +378,11 @@ class FunctionTestWindow(InstrumentPanelBase):
             header.length() + self._dac_table.verticalScrollBar().sizeHint().width() + frame,
             header.sizeHint().height() + 3 * self._dac_table.rowHeight(0) + frame,
         )
-        analog_layout.addWidget(self._dac_table, 2, 1, 1, 2, Qt.AlignmentFlag.AlignLeft)
+        dac_results = QHBoxLayout()
+        dac_results.addWidget(self._dac_table, alignment=Qt.AlignmentFlag.AlignTop)
+        dac_results.addWidget(self._make_dac_chart())
+        dac_results.addStretch()
+        analog_layout.addLayout(dac_results, 3, 0, 1, 3)
         sections.addWidget(analog, alignment=Qt.AlignmentFlag.AlignLeft)
         sections.addStretch()
         self.setCentralWidget(root)
@@ -389,6 +394,35 @@ class FunctionTestWindow(InstrumentPanelBase):
             max(590, layout.sizeHint().height() + status_bar.sizeHint().height()),
         )
         self._update_command_buttons()
+
+    def _make_dac_chart(self) -> QChartView:
+        chart = QChart()
+        code_axis = QCategoryAxis()
+        code_axis.setStartValue(-1)
+        code_axis.setLabelsPosition(QCategoryAxis.AxisLabelsPosition.AxisLabelsPositionOnValue)
+        for code in _DAC_CODES:
+            code_axis.append(code, int(code, 16))
+        code_axis.setRange(-5, 260)
+        self._dac_voltage_axis = QValueAxis()
+        self._dac_voltage_axis.setTitleText("Voltage (V)")
+        self._dac_voltage_axis.setRange(0, 1)
+        chart.addAxis(code_axis, Qt.AlignmentFlag.AlignBottom)
+        chart.addAxis(self._dac_voltage_axis, Qt.AlignmentFlag.AlignLeft)
+        self._dac_series = []
+        for channel, color in (("VL", "blue"), ("VH", "red"), ("VREF", "black")):
+            series = QLineSeries()
+            series.setName(channel)
+            series.setPointsVisible(True)
+            chart.addSeries(series)
+            series.setColor(QColor(color))
+            series.attachAxis(code_axis)
+            series.attachAxis(self._dac_voltage_axis)
+            self._dac_series.append(series)
+        chart.legend().setAlignment(Qt.AlignmentFlag.AlignTop)
+        view = QChartView(chart)
+        view.setRenderHint(QPainter.RenderHint.Antialiasing)
+        view.setFixedSize(400, 200)
+        return view
 
     @staticmethod
     def _make_analog_display(parent: QWidget, initial_value: str) -> QLCDNumber:
@@ -551,6 +585,9 @@ class FunctionTestWindow(InstrumentPanelBase):
         if not self._begin_analog_check():
             return
         self._dac_measurements = None
+        for series in self._dac_series:
+            series.clear()
+        self._dac_voltage_axis.setRange(0, 1)
         for row in range(self._dac_table.rowCount()):
             self._set_dac_row_text(row, ("--", "--", "--"))
         Thread(target=self._read_dac_voltages, daemon=True).start()
@@ -661,6 +698,13 @@ class FunctionTestWindow(InstrumentPanelBase):
     @Slot(int, object)
     def _apply_dac_row(self, index: int, voltages: list[float]) -> None:
         self._set_dac_row_text(index, tuple(f"{voltage:.3f}" for voltage in voltages))
+        code = int(_DAC_CODES[index], 16)
+        for series, voltage in zip(self._dac_series, voltages):
+            series.append(code, voltage)
+        values = [point.y() for series in self._dac_series for point in series.points()]
+        low, high = min(0.0, *values), max(0.0, *values)
+        padding = max(0.05, (high - low) * 0.1)
+        self._dac_voltage_axis.setRange(low - padding, high + padding)
 
     def _set_dac_row_text(self, row: int, values: tuple[str, ...]) -> None:
         for column, value in enumerate(values, 1):

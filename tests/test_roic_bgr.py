@@ -458,6 +458,17 @@ class BgrMeasurementTest(unittest.TestCase):
         self.assertEqual(read_daq.call_count, 5)
         self.assertEqual(displayed_rows, [[0.8] * index + [0.0] * (5 - index)
                                           for index in range(5)])
+        expected_voltages = ((0.8, 0.9), (2.2, 2.3), (1.47, 1.57))
+        for series, name, color, (first, last) in zip(
+            self.window._dac_series,
+            ("VL", "VH", "VREF"),
+            ("#0000ff", "#ff0000", "#000000"),
+            expected_voltages,
+        ):
+            self.assertEqual(series.name(), name)
+            self.assertEqual(series.color().name(), color)
+            self.assertEqual([point.x() for point in series.points()], [0, 64, 128, 191, 255])
+            self.assertEqual([point.y() for point in series.points()], [first] * 4 + [last])
         self.assertEqual(wait.call_args_list, [unittest.mock.call(1)] * 5)
         self.assertEqual(self.client.sent, [
             "PI5, SPI_WrtRegMap_Dig,0x2E,0x00\n",
@@ -595,9 +606,9 @@ class BgrMeasurementTest(unittest.TestCase):
         y = lambda widget: widget.mapTo(self.window, widget.rect().topLeft()).y()
         x = lambda widget: widget.mapTo(self.window, widget.rect().topLeft()).x()
         self.assertLess(y(bgr_last), y(self.window.check_dac_button))
-        self.assertEqual(y(self.window.check_dac_button), y(dac_table))
+        self.assertLess(y(self.window.check_dac_button), y(dac_table))
         self.assertLess(x(self.window.check_bgr_button), x(bgr_last))
-        self.assertLess(x(self.window.check_dac_button), x(dac_table))
+        self.assertEqual(x(self.window.check_dac_button), x(dac_table))
         self.assertEqual(
             len(self.window._bgr_resistance_combo.parent().findChildren(
                 type(self.window._bgr_resistance_combo)
