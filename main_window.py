@@ -153,7 +153,10 @@ class MainWindow(QMainWindow):
             except RuntimeError:
                 self._instrument_windows.pop(instrument_name, None)
 
-        from instruments.panels.registry import create_modular_instrument_window
+        from instruments.panels.registry import (
+            FUNCTION_TEST_SPI_DAC_DISPLAY_NAME,
+            create_modular_instrument_window,
+        )
 
         window = create_modular_instrument_window(
             instrument_name,
@@ -178,6 +181,10 @@ class MainWindow(QMainWindow):
         )
         self._instrument_windows[instrument_name] = window
         window.show()
+        if instrument_name == FUNCTION_TEST_SPI_DAC_DISPLAY_NAME and (
+            self._asic_tcp_client is None or not self._asic_tcp_client.is_connected
+        ):
+            window.start_standalone()
 
     def _measurement_instrument_window(self) -> QMainWindow | None:
         """Instrument panel used by automated wafer measurement (from guided setup)."""
@@ -234,6 +241,14 @@ class MainWindow(QMainWindow):
             theme_menu.addAction(action)
 
         instrument_menu = menubar.addMenu("儀器(&I)")
+        from instruments.panels.registry import FUNCTION_TEST_SPI_DAC_DISPLAY_NAME
+
+        roic_action = QAction("ROIC Tester", self)
+        roic_action.triggered.connect(
+            lambda: self._open_instrument_from_menu(FUNCTION_TEST_SPI_DAC_DISPLAY_NAME)
+        )
+        instrument_menu.addAction(roic_action)
+
         lcr_action = QAction("LCR meter", self)
         lcr_action.triggered.connect(self._on_open_lcr_meter_from_menu)
         instrument_menu.addAction(lcr_action)
