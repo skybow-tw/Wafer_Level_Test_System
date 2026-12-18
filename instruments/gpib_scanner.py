@@ -27,6 +27,15 @@ class GpibInstrumentInfo:
         return self.resource_name
 
 
+def list_e3648a_power_supplies() -> list[GpibInstrumentInfo]:
+    """Return GPIB instruments identifying as Agilent/Keysight E3648A."""
+    return [
+        info
+        for info in list_gpib_instruments()
+        if "E3648A" in info.identification.upper()
+    ]
+
+
 def list_gpib_instruments() -> list[GpibInstrumentInfo]:
     """Return GPIB instruments currently visible to the VISA resource manager."""
     try:

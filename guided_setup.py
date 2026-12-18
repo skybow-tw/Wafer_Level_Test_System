@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 from bolometer_asic_tcp_settings import BolometerAsicTcpSettingsStore, ROIC_CLOCK_OPTIONS
 from instruments.bmt_tcp import BmtTcpClient
 from instruments.panels.widgets.ni_device_combo import NiDeviceComboBox
+from instruments.gpib_scanner import list_e3648a_power_supplies
 from instruments.pxi4461 import list_roic_daq_devices
 from prober_motor import ProberType, create_chuck_motor
 from prober_motor.base import ChuckMotorBase
@@ -497,6 +498,13 @@ class _RoicClockBridge(QObject):
     finished = Signal(str, str)
 
 
+class _RoicScanBridge(QObject):
+    """Delivers background device-scan results to the GUI thread."""
+
+    daq_done = Signal(object, str)
+    psu_done = Signal(object, str)
+
+
 class GuidedSetupWindow(QMainWindow):
     """Multi-step wizard: prober, device type, then path-specific selection."""
 
@@ -521,6 +529,11 @@ class GuidedSetupWindow(QMainWindow):
         self._asic_generating_clock = False
         self._asic_clock_bridge = _RoicClockBridge(self)
         self._asic_clock_bridge.finished.connect(self._on_asic_clock_finished)
+        self._asic_scan_bridge = _RoicScanBridge(self)
+        self._asic_scan_bridge.daq_done.connect(self._on_daq_scan_done)
+        self._asic_scan_bridge.psu_done.connect(self._on_psu_scan_done)
+        self._daq_scanning = False
+        self._psu_scanning = False
         self._asic_connecting = False
         self._asic_connect_bridge = _TcpConnectBridge()
         self._asic_connect_bridge.finished.connect(self._on_asic_tcp_connect_finished)
@@ -939,7 +952,49 @@ class GuidedSetupWindow(QMainWindow):
         daq_row.addWidget(self.roic_daq_status)
         daq_row.addStretch()
         layout.addLayout(daq_row)
+
+        psu_row = QHBoxLayout()
+        psu_label = QLabel("Power Supply Selection:")
+        psu_label.setStyleSheet("background-color: transparent;")
+        self.roic_psu_combo = NiDeviceComboBox()
+        self.roic_psu_combo.setMinimumWidth(220)
+        self.roic_psu_combo.setPlaceholderText("Select E3648A (GPIB)")
+        psu_label.setBuddy(self.roic_psu_combo)
+        self.roic_psu_combo.scan_requested.connect(self._scan_roic_power_supplies)
+        self.btn_roic_psu_ok = QPushButton("OK")
+        self.btn_roic_psu_ok.setEnabled(False)
+        saved_psu = self._asic_tcp_settings.get_power_supply_resource()
+        if saved_psu:
+            self.roic_psu_combo.addItem(saved_psu, saved_psu)
+        self.roic_psu_combo.currentIndexChanged.connect(self._update_asic_tcp_panel)
+        self.btn_roic_psu_ok.clicked.connect(self._save_roic_power_supply)
+        self.roic_psu_status = QLabel()
+        self.roic_psu_status.setStyleSheet("background-color: transparent;")
+        psu_row.addWidget(psu_label)
+        psu_row.addWidget(self.roic_psu_combo)
+        psu_row.addWidget(self.btn_roic_psu_ok)
+        psu_row.addWidget(self.roic_psu_status)
+        psu_row.addStretch()
+        layout.addLayout(psu_row)
         return group
+
+    def _scan_roic_power_supplies(self) -> None:
+        combo = self.roic_psu_combo
+        previous = (
+            combo.currentData() or self._asic_tcp_settings.get_power_supply_resource()
+        )
+        combo.clear()
+        try:
+            supplies = list_e3648a_power_supplies()
+        except Exception as exc:
+            self.roic_psu_status.setText("GPIB scan failed")
+            self.roic_psu_status.setToolTip(str(exc))
+            return
+        for info in supplies:
+            combo.addItem(info.display_label, info.resource_name)
+        combo.setCurrentIndex(combo.findData(previous) if previous else -1)
+        self.roic_psu_status.setText("" if supplies else "No E3648A found")
+        self.roic_psu_status.setToolTip("")
 
     def _scan_roic_daq_devices(self) -> None:
         combo = self.roic_daq_combo
@@ -956,6 +1011,19 @@ class GuidedSetupWindow(QMainWindow):
         combo.setCurrentIndex(combo.findData(previous) if previous else -1)
         self.roic_daq_status.setText("" if devices else "No compatible DAQ")
         self.roic_daq_status.setToolTip("")
+
+    def _save_roic_power_supply(self) -> None:
+        resource = self.roic_psu_combo.currentData()
+        if not resource:
+            return
+        try:
+            self._asic_tcp_settings.save_power_supply_resource(resource)
+        except OSError as exc:
+            self.roic_psu_status.setText("Save failed")
+            self.roic_psu_status.setToolTip(str(exc))
+        else:
+            self.roic_psu_status.setText("Saved")
+            self.roic_psu_status.setToolTip(resource)
 
     def _save_roic_daq_device(self) -> None:
         device = self.roic_daq_combo.currentData()
@@ -1116,8 +1184,14 @@ class GuidedSetupWindow(QMainWindow):
         self.btn_roic_generate.setEnabled(
             selected and connected and not self._asic_connecting and not self._asic_generating_clock
         )
-        self.roic_daq_combo.setEnabled(selected)
-        self.btn_roic_daq_ok.setEnabled(selected and self.roic_daq_combo.currentIndex() >= 0)
+        self.roic_daq_combo.setEnabled(selected and not self._daq_scanning)
+        self.btn_roic_daq_ok.setEnabled(
+            selected and not self._daq_scanning and self.roic_daq_combo.currentIndex() >= 0
+        )
+        self.roic_psu_combo.setEnabled(selected and not self._psu_scanning)
+        self.btn_roic_psu_ok.setEnabled(
+            selected and not self._psu_scanning and self.roic_psu_combo.currentIndex() >= 0
+        )
         if not connected:
             self.roic_clock_status.clear()
         self._update_asic_next_button()
@@ -1166,8 +1240,76 @@ class GuidedSetupWindow(QMainWindow):
         self._selected_instrument = (
             InstrumentType.FUNCTION_TEST_SPI_DAC if checked else None
         )
+        # Enable the Server row immediately, then scan devices in the background.
+        self._update_asic_tcp_panel()
         if checked:
-            self._scan_roic_daq_devices()
+            self._start_roic_device_scans()
+
+    def _start_roic_device_scans(self) -> None:
+        if not self._daq_scanning:
+            self._daq_scanning = True
+            self.roic_daq_status.setText("Scanning...")
+            self.roic_daq_status.setToolTip("")
+
+            def daq_worker() -> None:
+                try:
+                    devices = list_roic_daq_devices()
+                except Exception as exc:
+                    self._asic_scan_bridge.daq_done.emit([], str(exc) or "error")
+                else:
+                    self._asic_scan_bridge.daq_done.emit(devices, "")
+
+            threading.Thread(target=daq_worker, daemon=True).start()
+        if not self._psu_scanning:
+            self._psu_scanning = True
+            self.roic_psu_status.setText("Scanning...")
+            self.roic_psu_status.setToolTip("")
+
+            def psu_worker() -> None:
+                try:
+                    supplies = list_e3648a_power_supplies()
+                except Exception as exc:
+                    self._asic_scan_bridge.psu_done.emit([], str(exc) or "error")
+                else:
+                    self._asic_scan_bridge.psu_done.emit(supplies, "")
+
+            threading.Thread(target=psu_worker, daemon=True).start()
+        self._update_asic_tcp_panel()
+
+    def _on_daq_scan_done(self, devices: object, error: str) -> None:
+        self._daq_scanning = False
+        combo = self.roic_daq_combo
+        previous = combo.currentData() or self._asic_tcp_settings.get_daq_device()
+        combo.clear()
+        if error:
+            self.roic_daq_status.setText("DAQ scan failed")
+            self.roic_daq_status.setToolTip(error)
+        else:
+            for name, simulated in devices:
+                combo.addItem(f"{name} (Simulated)" if simulated else name, name)
+            index = combo.findData(previous) if previous else -1
+            combo.setCurrentIndex(index if index >= 0 else (0 if devices else -1))
+            self.roic_daq_status.setText("" if devices else "No compatible DAQ")
+            self.roic_daq_status.setToolTip("")
+        self._update_asic_tcp_panel()
+
+    def _on_psu_scan_done(self, supplies: object, error: str) -> None:
+        self._psu_scanning = False
+        combo = self.roic_psu_combo
+        previous = (
+            combo.currentData() or self._asic_tcp_settings.get_power_supply_resource()
+        )
+        combo.clear()
+        if error:
+            self.roic_psu_status.setText("GPIB scan failed")
+            self.roic_psu_status.setToolTip(error)
+        else:
+            for info in supplies:
+                combo.addItem(info.display_label, info.resource_name)
+            index = combo.findData(previous) if previous else -1
+            combo.setCurrentIndex(index if index >= 0 else (0 if supplies else -1))
+            self.roic_psu_status.setText("" if supplies else "No E3648A found")
+            self.roic_psu_status.setToolTip("")
         self._update_asic_tcp_panel()
 
     def _on_asic_tcp_connect_clicked(self) -> None:

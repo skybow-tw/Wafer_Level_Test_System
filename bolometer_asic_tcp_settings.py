@@ -72,6 +72,14 @@ class BolometerAsicTcpSettingsStore:
     def save_daq_device(self, name: str) -> None:
         self._save_settings(daq_device=name)
 
+    def get_power_supply_resource(self) -> str | None:
+        """VISA resource name of the selected E3648A (e.g. ``GPIB0::5::INSTR``)."""
+        name = self._read_settings().get("power_supply_resource")
+        return name.strip() if isinstance(name, str) and name.strip() else None
+
+    def save_power_supply_resource(self, resource: str) -> None:
+        self._save_settings(power_supply_resource=resource)
+
     def get_test_items(
         self, labels: tuple[str, ...], defaults: tuple[str, ...]
     ) -> tuple[str, ...]:
