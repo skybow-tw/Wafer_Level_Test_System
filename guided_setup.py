@@ -12,6 +12,7 @@ from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
+    QDoubleSpinBox,
     QButtonGroup,
     QGridLayout,
     QGroupBox,
@@ -31,6 +32,7 @@ from PySide6.QtWidgets import (
 from bolometer_asic_tcp_settings import BolometerAsicTcpSettingsStore, ROIC_CLOCK_OPTIONS
 from instruments.bmt_tcp import BmtTcpClient
 from instruments.panels.widgets.ni_device_combo import NiDeviceComboBox
+from instruments.e3648a import E3648A
 from instruments.gpib_scanner import list_e3648a_power_supplies
 from instruments.pxi4461 import list_roic_daq_devices
 from prober_motor import ProberType, create_chuck_motor
@@ -503,6 +505,7 @@ class _RoicScanBridge(QObject):
 
     daq_done = Signal(object, str)
     psu_done = Signal(object, str)
+    psu_op_done = Signal(str, object, str)
 
 
 class GuidedSetupWindow(QMainWindow):
@@ -532,6 +535,10 @@ class GuidedSetupWindow(QMainWindow):
         self._asic_scan_bridge = _RoicScanBridge(self)
         self._asic_scan_bridge.daq_done.connect(self._on_daq_scan_done)
         self._asic_scan_bridge.psu_done.connect(self._on_psu_scan_done)
+        self._asic_scan_bridge.psu_op_done.connect(self._on_psu_op_done)
+        self._psu_lock = threading.Lock()
+        self._psu_busy = False
+        self._psu_ready_resource: str | None = None
         self._daq_scanning = False
         self._psu_scanning = False
         self._asic_connecting = False
@@ -976,6 +983,36 @@ class GuidedSetupWindow(QMainWindow):
         psu_row.addWidget(self.roic_psu_status)
         psu_row.addStretch()
         layout.addLayout(psu_row)
+
+        psu_settings_row = QHBoxLayout()
+        settings_label = QLabel("Settings:")
+        settings_label.setStyleSheet("background-color: transparent;")
+        psu_settings_row.addWidget(settings_label)
+        self.psu_ch_spins: list[QDoubleSpinBox] = []
+        for channel in (1, 2):
+            ch_label = QLabel(f"Ch{channel}:")
+            ch_label.setStyleSheet("background-color: transparent;")
+            spin = QDoubleSpinBox()
+            spin.setRange(0.0, 20.0)
+            spin.setDecimals(2)
+            spin.setSingleStep(0.1)
+            spin.setSuffix(" V")
+            spin.setFixedWidth(90)
+            self.psu_ch_spins.append(spin)
+            psu_settings_row.addWidget(ch_label)
+            psu_settings_row.addWidget(spin)
+        psu_settings_row.addStretch()
+        self.btn_psu_set = QPushButton("Set")
+        self.btn_psu_set.clicked.connect(self._on_psu_set_clicked)
+        self.btn_psu_output = QPushButton("Output")
+        self.btn_psu_output.clicked.connect(self._on_psu_output_clicked)
+        self.psu_output_lamp = QLabel()
+        self.psu_output_lamp.setFixedSize(24, 24)
+        self._psu_output_on = False
+        self._set_psu_lamp(False)
+        for widget in (self.btn_psu_set, self.btn_psu_output, self.psu_output_lamp):
+            psu_settings_row.addWidget(widget)
+        layout.addLayout(psu_settings_row)
         return group
 
     def _scan_roic_power_supplies(self) -> None:
@@ -1024,6 +1061,91 @@ class GuidedSetupWindow(QMainWindow):
         else:
             self.roic_psu_status.setText("Saved")
             self.roic_psu_status.setToolTip(resource)
+        self._psu_ready_resource = None
+        self._run_psu_op("read", resource)
+
+    def _set_psu_lamp(self, on: bool) -> None:
+        self._psu_output_on = on
+        color = "#E53935" if on else "#4A2020"
+        self.psu_output_lamp.setStyleSheet(
+            f"background: {color}; border: 2px solid #666; border-radius: 12px;"
+        )
+
+    def _run_psu_op(
+        self,
+        op: str,
+        resource: str,
+        volts: tuple[float, float] | None = None,
+        output: bool | None = None,
+    ) -> None:
+        """Run a GPIB operation on the E3648A in a background thread."""
+        if self._psu_busy:
+            return
+        self._psu_busy = True
+        self.roic_psu_status.setText("Working...")
+        self.roic_psu_status.setToolTip("")
+        self._update_asic_tcp_panel()
+        bridge = self._asic_scan_bridge
+        lock = self._psu_lock
+
+        def worker() -> None:
+            psu = E3648A(resource)
+            try:
+                with lock:
+                    psu.open()
+                    if op == "set" and volts is not None:
+                        psu.set_voltage(1, volts[0])
+                        psu.set_voltage(2, volts[1])
+                    elif op == "output" and output is not None:
+                        psu.set_output_enabled(output)
+                    error = psu.read_error() if op != "read" else ""
+                    if error:
+                        raise RuntimeError(error)
+                    result = (
+                        psu.get_voltage_setpoint(1),
+                        psu.get_voltage_setpoint(2),
+                        psu.is_output_enabled(),
+                    )
+            except Exception as exc:
+                bridge.psu_op_done.emit(op, resource, str(exc) or "error")
+            else:
+                bridge.psu_op_done.emit(op, (resource, result), "")
+            finally:
+                try:
+                    psu.close()
+                except Exception:
+                    pass
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_psu_op_done(self, op: str, payload: object, error: str) -> None:
+        self._psu_busy = False
+        if error:
+            self.roic_psu_status.setText("PSU error")
+            self.roic_psu_status.setToolTip(error)
+            if op == "read":
+                self._psu_ready_resource = None
+        else:
+            resource, (ch1, ch2, output_on) = payload
+            self._psu_ready_resource = resource
+            for spin, value in zip(self.psu_ch_spins, (ch1, ch2)):
+                spin.setValue(value)
+            self._set_psu_lamp(output_on)
+            self.roic_psu_status.setText("Saved" if op == "read" else "OK")
+            self.roic_psu_status.setToolTip(resource)
+        self._update_asic_tcp_panel()
+
+    def _on_psu_set_clicked(self) -> None:
+        resource = self._psu_ready_resource
+        if resource:
+            self._run_psu_op(
+                "set", resource, volts=tuple(s.value() for s in self.psu_ch_spins)
+            )
+
+    def _on_psu_output_clicked(self) -> None:
+        resource = self._psu_ready_resource
+        if resource:
+            self._run_psu_op("output", resource, output=not self._psu_output_on)
 
     def _save_roic_daq_device(self) -> None:
         device = self.roic_daq_combo.currentData()
@@ -1188,10 +1310,18 @@ class GuidedSetupWindow(QMainWindow):
         self.btn_roic_daq_ok.setEnabled(
             selected and not self._daq_scanning and self.roic_daq_combo.currentIndex() >= 0
         )
-        self.roic_psu_combo.setEnabled(selected and not self._psu_scanning)
+        psu_idle = selected and not self._psu_scanning and not self._psu_busy
+        self.roic_psu_combo.setEnabled(psu_idle)
         self.btn_roic_psu_ok.setEnabled(
-            selected and not self._psu_scanning and self.roic_psu_combo.currentIndex() >= 0
+            psu_idle and self.roic_psu_combo.currentIndex() >= 0
         )
+        psu_ready = (
+            psu_idle
+            and self._psu_ready_resource is not None
+            and self._psu_ready_resource == self.roic_psu_combo.currentData()
+        )
+        for widget in (*self.psu_ch_spins, self.btn_psu_set, self.btn_psu_output):
+            widget.setEnabled(psu_ready)
         if not connected:
             self.roic_clock_status.clear()
         self._update_asic_next_button()

@@ -59,6 +59,18 @@ class E3648A:
         self._select(output)
         return float(self._require().query("MEAS:CURR?"))
 
+    def get_voltage_setpoint(self, output: int) -> float:
+        self._select(output)
+        return float(self._require().query("VOLT?"))
+
+    def is_output_enabled(self) -> bool:
+        return int(float(self._require().query("OUTP?"))) == 1
+
+    def read_error(self) -> str:
+        """Return the oldest SYST:ERR? entry, or an empty string if none."""
+        text = str(self._require().query("SYST:ERR?")).strip()
+        return "" if text.startswith("+0") or text.startswith("0,") else text
+
     def set_output_enabled(self, enabled: bool) -> None:
         """Turn both outputs on or off (OUTP applies to the device)."""
         self._require().write("OUTP ON" if enabled else "OUTP OFF")
