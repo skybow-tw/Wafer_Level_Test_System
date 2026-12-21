@@ -1025,8 +1025,11 @@ class GuidedSetupWindow(QMainWindow):
         daq_row.addStretch()
         layout.addLayout(daq_row)
 
+        psu_group = QGroupBox("E3648A Power Supply")
+        psu_layout = QVBoxLayout(psu_group)
+
         psu_row = QHBoxLayout()
-        psu_label = QLabel("Power Supply Selection:")
+        psu_label = QLabel("Device Selection:")
         psu_label.setStyleSheet("background-color: transparent;")
         self.roic_psu_combo = NiDeviceComboBox()
         self.roic_psu_combo.setMinimumWidth(220)
@@ -1047,12 +1050,9 @@ class GuidedSetupWindow(QMainWindow):
         psu_row.addWidget(self.btn_roic_psu_ok)
         psu_row.addWidget(self.roic_psu_status)
         psu_row.addStretch()
-        layout.addLayout(psu_row)
+        psu_layout.addLayout(psu_row)
 
         psu_settings_row = QHBoxLayout()
-        settings_label = QLabel("Settings:")
-        settings_label.setStyleSheet("background-color: transparent;")
-        psu_settings_row.addWidget(settings_label)
         self.psu_ch_spins: list[QDoubleSpinBox] = []
         for channel in (1, 2):
             ch_label = QLabel(f"Ch{channel}:")
@@ -1067,6 +1067,7 @@ class GuidedSetupWindow(QMainWindow):
             psu_settings_row.addWidget(ch_label)
             psu_settings_row.addWidget(spin)
         self.btn_psu_set = QPushButton("Set")
+        self.btn_psu_set.setFixedWidth(120)
         self.btn_psu_set.clicked.connect(self._on_psu_set_clicked)
         self.btn_psu_output = QPushButton("Output")
         self.btn_psu_output.clicked.connect(self._on_psu_output_clicked)
@@ -1077,7 +1078,8 @@ class GuidedSetupWindow(QMainWindow):
         for widget in (self.btn_psu_set, self.btn_psu_output, self.psu_output_lamp):
             psu_settings_row.addWidget(widget)
         psu_settings_row.addStretch()
-        layout.addLayout(psu_settings_row)
+        psu_layout.addLayout(psu_settings_row)
+        layout.addWidget(psu_group)
         return group
 
     def _scan_roic_power_supplies(self) -> None:
