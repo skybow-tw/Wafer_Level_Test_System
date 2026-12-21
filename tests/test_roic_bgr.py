@@ -685,6 +685,72 @@ class BgrMeasurementTest(unittest.TestCase):
                 if command.startswith("Write_"):
                     self.assertEqual(self.window._write_read_rows[command], {"Reg_Dig": [], "Reg_Ana": []})
 
+    def test_power_output_reads_initial_state_and_toggles_saved_psu(self) -> None:
+        self.assertFalse(self.window.power_output_button.isEnabled())
+        self.assertIn("#4A2020", self.window.power_output_lamp.styleSheet())
+
+        self.window._roic_settings.save_power_supply_resource("GPIB0::5::INSTR")
+        calls: list[tuple[str, object]] = []
+        state = {"on": True}
+
+        class FakePsu:
+            def __init__(self, resource: str) -> None:
+                calls.append(("init", resource))
+
+            def open(self) -> None:
+                calls.append(("open", None))
+
+            def is_output_enabled(self) -> bool:
+                calls.append(("is_output_enabled", state["on"]))
+                return state["on"]
+
+            def set_output_enabled(self, enabled: bool) -> None:
+                calls.append(("set_output_enabled", enabled))
+                state["on"] = enabled
+
+            def read_error(self) -> str:
+                return ""
+
+            def close(self) -> None:
+                calls.append(("close", None))
+
+        class ImmediateThread:
+            def __init__(self, target, daemon: bool) -> None:
+                del daemon
+                self.target = target
+
+            def start(self) -> None:
+                self.target()
+
+        with (
+            patch("instruments.panels.function_test_window.E3648A", FakePsu),
+            patch("instruments.panels.function_test_window.Thread", ImmediateThread),
+        ):
+            reopened = FunctionTestWindow(
+                parent=self.parent,
+                work_dir=Path(self._work_dir.name),
+                tcp_client=self.client,
+            )
+            self.app.processEvents()
+            self.assertTrue(reopened.power_output_button.isEnabled())
+            self.assertTrue(reopened._psu_output_on)
+            self.assertIn("#E53935", reopened.power_output_lamp.styleSheet())
+
+            reopened.power_output_button.click()
+            self.app.processEvents()
+            self.assertFalse(reopened._psu_output_on)
+            self.assertIn("#4A2020", reopened.power_output_lamp.styleSheet())
+
+            reopened.power_output_button.click()
+            self.app.processEvents()
+            self.assertTrue(reopened._psu_output_on)
+            self.assertIn("#E53935", reopened.power_output_lamp.styleSheet())
+            reopened.close()
+
+        self.assertIn(("init", "GPIB0::5::INSTR"), calls)
+        self.assertIn(("set_output_enabled", False), calls)
+        self.assertIn(("set_output_enabled", True), calls)
+
 
 if __name__ == "__main__":
     unittest.main()

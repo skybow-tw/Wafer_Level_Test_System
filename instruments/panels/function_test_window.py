@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 from bolometer_asic_tcp_settings import BolometerAsicTcpSettingsStore
 from datalog import sanitize_path_component
 from instruments.bmt_tcp import BmtTcpClient
+from instruments.e3648a import E3648A
 from instruments.panels.base import InstrumentPanelBase
 from instruments.pxi4461 import read_roic_voltages
 from save_params import get_save_params
@@ -79,6 +80,7 @@ class FunctionTestWindow(InstrumentPanelBase):
     _dac_row_received = Signal(int, object)
     _dac_finished = Signal(object, str)
     _standalone_finished = Signal(str, str, str, str)
+    _psu_op_finished = Signal(str, bool, str)
 
     def __init__(
         self,
@@ -97,6 +99,9 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._standalone_timer.timeout.connect(self._on_standalone_timeout)
         self._standalone_daq_device: str | None = None
         self._standalone_finished.connect(self._apply_standalone_result)
+        self._psu_op_finished.connect(self._on_psu_op_done)
+        self._psu_busy = False
+        self._psu_output_on = False
         self._reply_buffer = b""
         self._clock_rows: dict[str, tuple[QLCDNumber, QLabel, QLabel]] = {}
         self._pending_checks: deque[str] = deque()
@@ -145,6 +150,19 @@ class FunctionTestWindow(InstrumentPanelBase):
         self.start_button.setToolTip("Run the selected tests in order.")
         self.start_button.clicked.connect(self._start_selected_tests)
         sidebar.addWidget(self.start_button)
+        power_output_row = QHBoxLayout()
+        power_output_row.setSpacing(8)
+        self.power_output_button = QPushButton("Power Output")
+        self.power_output_button.setFixedSize(130, 30)
+        self.power_output_button.setEnabled(False)
+        self.power_output_button.clicked.connect(self._on_power_output_clicked)
+        self.power_output_lamp = QLabel()
+        self.power_output_lamp.setFixedSize(24, 24)
+        self._set_psu_lamp(False)
+        power_output_row.addWidget(self.power_output_button)
+        power_output_row.addWidget(self.power_output_lamp)
+        power_output_row.addStretch()
+        sidebar.addLayout(power_output_row)
         test_selection_group = QGroupBox("Test Item")
         test_selection_layout = QVBoxLayout(test_selection_group)
         test_selection_layout.setSpacing(8)
@@ -394,6 +412,76 @@ class FunctionTestWindow(InstrumentPanelBase):
             max(590, layout.sizeHint().height() + status_bar.sizeHint().height()),
         )
         self._update_command_buttons()
+        self._refresh_power_output_state()
+
+    def _set_psu_lamp(self, on: bool) -> None:
+        self._psu_output_on = on
+        color = "#E53935" if on else "#4A2020"
+        self.power_output_lamp.setStyleSheet(
+            f"background: {color}; border: 2px solid #666; border-radius: 12px;"
+        )
+
+    def _refresh_power_output_state(self) -> None:
+        resource = self._roic_settings.get_power_supply_resource()
+        if not resource:
+            self._set_psu_lamp(False)
+            self.power_output_button.setEnabled(False)
+            self.power_output_button.setToolTip("No E3648A power supply selected.")
+            return
+        self._run_psu_op("read", resource)
+
+    def _on_power_output_clicked(self) -> None:
+        resource = self._roic_settings.get_power_supply_resource()
+        if not resource or self._psu_busy:
+            return
+        self._run_psu_op("output", resource, output=not self._psu_output_on)
+
+    def _run_psu_op(
+        self,
+        op: str,
+        resource: str,
+        output: bool | None = None,
+    ) -> None:
+        if self._psu_busy:
+            return
+        self._psu_busy = True
+        self.power_output_button.setEnabled(False)
+
+        def worker() -> None:
+            psu = E3648A(resource)
+            try:
+                psu.open()
+                if op == "output" and output is not None:
+                    psu.set_output_enabled(output)
+                    error = psu.read_error()
+                    if error:
+                        raise RuntimeError(error)
+                state = psu.is_output_enabled()
+            except Exception as exc:
+                self._psu_op_finished.emit(op, False, str(exc) or "error")
+            else:
+                self._psu_op_finished.emit(op, state, "")
+            finally:
+                try:
+                    psu.close()
+                except Exception:
+                    pass
+
+        Thread(target=worker, daemon=True).start()
+
+    @Slot(str, bool, str)
+    def _on_psu_op_done(self, op: str, output_on: bool, error: str) -> None:
+        self._psu_busy = False
+        resource = self._roic_settings.get_power_supply_resource()
+        self.power_output_button.setEnabled(bool(resource))
+        if error:
+            self.power_output_button.setToolTip(f"PSU error: {error}")
+            self.statusBar().showMessage(f"PSU error: {error}")
+            return
+        self._set_psu_lamp(output_on)
+        self.power_output_button.setToolTip(
+            f"{resource} ({'ON' if output_on else 'OFF'})"
+        )
 
     def _make_dac_chart(self) -> QChartView:
         chart = QChart()
