@@ -167,42 +167,27 @@ def _connect_error_code(exc: BaseException) -> str:
 
 
 _GUIDED_SETUP_QSS = """
-QPushButton[setupChoice="true"]:checked {
-    background-color: #0078D4;
-    color: #FFFFFF;
-    border: 1px solid #0078D4;
-}
-QPushButton[setupChoice="true"]:checked:hover {
-    background-color: #106EBE;
-    color: #FFFFFF;
-    border: 1px solid #106EBE;
-}
-QAbstractButton[illustratedChoice="true"] {
+QAbstractButton[setupChoice="true"] {
     background-color: #FFFFFF;
+    color: #1E1E1E;
     border: 2px solid #D7E3EE;
     border-radius: 12px;
     padding: 12px;
 }
-QAbstractButton[illustratedChoice="true"]:hover {
+QAbstractButton[setupChoice="true"]:hover {
     background-color: #F0F7FD;
-    border-color: #69A8DA;
+    color: #1E1E1E;
+    border: 2px solid #69A8DA;
 }
-QAbstractButton[illustratedChoice="true"]:checked {
+QAbstractButton[setupChoice="true"]:checked {
     background-color: #0078D4;
     color: #FFFFFF;
-    border-color: #0078D4;
+    border: 2px solid #0078D4;
 }
-QAbstractButton[illustratedChoice="true"]:checked:hover {
+QAbstractButton[setupChoice="true"]:checked:hover {
     background-color: #106EBE;
-    border-color: #106EBE;
-}
-QPushButton[proberChoice="true"]:hover {
-    background-color: #F0F7FD;
-    color: #000000;
-}
-QPushButton[proberChoice="true"]:checked:hover {
-    background-color: #69A8DA;
-    color: #000000;
+    color: #FFFFFF;
+    border: 2px solid #106EBE;
 }
 """
 
@@ -722,7 +707,6 @@ class GuidedSetupWindow(QMainWindow):
             button = QPushButton(label)
             button.setCheckable(True)
             button.setProperty("setupChoice", "true")
-            button.setProperty("proberChoice", "true")
             icon_factory = {
                 ProberType.MPI_TP80: _tp80_icon,
                 ProberType.SUSS: _suss_icon,
