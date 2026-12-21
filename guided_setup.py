@@ -90,6 +90,7 @@ class GuidedSetupResult:
     instrument_type: InstrumentType | None = None
     tcp_client: ProberTcpClient | None = None
     asic_tcp_client: BmtTcpClient | None = None
+    power_supply_resource: str | None = None
 
 
 _PROBER_BUTTONS: tuple[tuple[str, ProberType], ...] = (
@@ -1903,6 +1904,13 @@ class GuidedSetupWindow(QMainWindow):
                     self._asic_tcp_client
                     if self._selected_device == DeviceType.BOLOMETER
                     and self._selected_dut == DutType.ASIC
+                    else None
+                ),
+                power_supply_resource=(
+                    self._psu_ready_resource
+                    if self._selected_device == DeviceType.BOLOMETER
+                    and self._selected_dut == DutType.ASIC
+                    and instrument_type == InstrumentType.FUNCTION_TEST_SPI_DAC
                     else None
                 ),
             )

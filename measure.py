@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QMessageBox, QWidget
 from map_data_reader import InspectionTargetList
 from prober_motor.base import ChuckMotorBase
 from lcr_criterion import BAD_DIE_BIN, GOOD_DIE_BIN, judge_real_lcr_die, judge_virtual_lcr_die
+from instruments.e3648a import E3648A
 from instruments.panels.registry import DSA_DISPLAY_NAME
 from save_params import get_save_params
 from statistics_report import append_statistics_row
@@ -25,12 +26,18 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+_PSU_PRE_ON_DELAY_MS = 500
+_PSU_POST_ON_DELAY_MS = 100
+_PSU_POST_OFF_DELAY_MS = 100
+
 
 class _DieStep(Enum):
     ENSURE_Z_RAISED = auto()
     MOVE_TO_DIE = auto()
     MOVE_CONTACT = auto()
+    POWER_ON = auto()
     START_MEASURE = auto()
+    POWER_OFF = auto()
     MOVE_SEPARATION = auto()
 
 
@@ -79,6 +86,8 @@ class MeasurementSession(QObject):
         targets: InspectionTargetList,
         instrument_window: InstrumentPanelBase | None = None,
         session_dir: Path | None = None,
+        power_supply_resource: str | None = None,
+        power_supply_factory: Callable[[str], E3648A] = E3648A,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -86,6 +95,9 @@ class MeasurementSession(QObject):
         self._targets = list(targets.targets)
         self._instrument_window = instrument_window
         self._session_dir = session_dir
+        self._power_supply_resource = power_supply_resource
+        self._power_supply_factory = power_supply_factory
+        self._power_supply: E3648A | None = None
         self._next_index = 0
         self._results: list[DieMeasurementResult] = []
         self._running = False
@@ -122,7 +134,40 @@ class MeasurementSession(QObject):
         self._paused_mid_die = False
         self._next_index = 0
         self._results = []
-        QTimer.singleShot(0, self._process_next)
+        if self._power_supply_resource:
+            self._init_power_supply_off()
+        else:
+            QTimer.singleShot(0, self._process_next)
+
+    def _init_power_supply_off(self) -> None:
+        resource = self._power_supply_resource
+        if not resource:
+            QTimer.singleShot(0, self._process_next)
+            return
+
+        def _open_and_off() -> None:
+            psu = self._power_supply_factory(resource)
+            psu.open()
+            psu.set_output_enabled(False)
+            self._power_supply = psu
+
+        logger.info("Power supply (%s): opening and turning output OFF", resource)
+        self._run_motor_action(_open_and_off, on_success=self._process_next)
+
+    def _safe_power_off_and_close(self) -> None:
+        psu = self._power_supply
+        self._power_supply = None
+        if psu is None:
+            return
+        try:
+            if psu.is_open:
+                psu.set_output_enabled(False)
+        except Exception as exc:
+            logger.warning("Power supply OFF failed during cleanup: %s", exc)
+        try:
+            psu.close()
+        except Exception as exc:
+            logger.warning("Power supply close failed during cleanup: %s", exc)
 
     def pause(self) -> None:
         if not self._running or self._paused:
@@ -158,6 +203,7 @@ class MeasurementSession(QObject):
         self._motor_worker = None
         if worker is not None and self._is_qthread_running(worker):
             worker.wait(5000)
+        self._safe_power_off_and_close()
 
     @staticmethod
     def _is_qthread_running(worker: _MotorWorker) -> bool:
@@ -177,6 +223,7 @@ class MeasurementSession(QObject):
 
         if self._next_index >= len(self._targets):
             self._running = False
+            self._safe_power_off_and_close()
             self.finished.emit(self._results)
             return
 
@@ -195,7 +242,10 @@ class MeasurementSession(QObject):
     def _advance_die_step(self) -> None:
         if not self._running:
             return
-        if self._paused and self._die_step != _DieStep.MOVE_SEPARATION:
+        if self._paused and self._die_step not in (
+            _DieStep.POWER_OFF,
+            _DieStep.MOVE_SEPARATION,
+        ):
             return
 
         die_x = self._current_die_x
@@ -230,9 +280,35 @@ class MeasurementSession(QObject):
             )
             return
 
+        if self._die_step == _DieStep.POWER_ON:
+            psu = self._power_supply
+            if psu is None:
+                self._die_step = _DieStep.START_MEASURE
+                self._advance_die_step()
+                return
+            logger.info("Die (%d, %d): turning power supply output ON", die_x, die_y)
+            self._run_motor_action(
+                lambda: psu.set_output_enabled(True),
+                on_success=self._after_power_on,
+            )
+            return
+
         if self._die_step == _DieStep.START_MEASURE:
             logger.info("Die (%d, %d): starting instrument measurement", die_x, die_y)
             self._start_instrument_measurement()
+            return
+
+        if self._die_step == _DieStep.POWER_OFF:
+            psu = self._power_supply
+            if psu is None:
+                self._die_step = _DieStep.MOVE_SEPARATION
+                self._advance_die_step()
+                return
+            logger.info("Die (%d, %d): turning power supply output OFF", die_x, die_y)
+            self._run_motor_action(
+                lambda: psu.set_output_enabled(False),
+                on_success=self._after_power_off,
+            )
             return
 
         if self._die_step == _DieStep.MOVE_SEPARATION:
@@ -259,11 +335,11 @@ class MeasurementSession(QObject):
         # Safe XY move already ends at contact; skip redundant Z contact command.
         if self._motor.xy_move_ends_at_contact or self._motor.is_z_at("contact"):
             logger.info(
-                "Die (%d, %d): XY arrived at contact, starting instrument measurement",
+                "Die (%d, %d): XY arrived at contact, proceeding to measurement",
                 self._current_die_x,
                 self._current_die_y,
             )
-            self._die_step = _DieStep.START_MEASURE
+            self._proceed_after_contact()
         else:
             logger.info(
                 "Die (%d, %d): XY arrived, proceeding to contact",
@@ -271,16 +347,31 @@ class MeasurementSession(QObject):
                 self._current_die_y,
             )
             self._die_step = _DieStep.MOVE_CONTACT
-        self._advance_die_step()
+            self._advance_die_step()
 
     def _after_contact(self) -> None:
         logger.info(
-            "Die (%d, %d): Z at contact, starting instrument measurement",
+            "Die (%d, %d): Z at contact, proceeding to measurement",
             self._current_die_x,
             self._current_die_y,
         )
+        self._proceed_after_contact()
+
+    def _proceed_after_contact(self) -> None:
+        if self._power_supply is not None:
+            self._die_step = _DieStep.POWER_ON
+            QTimer.singleShot(_PSU_PRE_ON_DELAY_MS, self._advance_die_step)
+        else:
+            self._die_step = _DieStep.START_MEASURE
+            self._advance_die_step()
+
+    def _after_power_on(self) -> None:
         self._die_step = _DieStep.START_MEASURE
-        self._advance_die_step()
+        QTimer.singleShot(_PSU_POST_ON_DELAY_MS, self._advance_die_step)
+
+    def _after_power_off(self) -> None:
+        self._die_step = _DieStep.MOVE_SEPARATION
+        QTimer.singleShot(_PSU_POST_OFF_DELAY_MS, self._advance_die_step)
 
     def _start_instrument_measurement(self) -> None:
         instrument = self._instrument_window
@@ -361,7 +452,10 @@ class MeasurementSession(QObject):
             self._fail(str(exc))
             return
 
-        self._die_step = _DieStep.MOVE_SEPARATION
+        if self._power_supply is not None:
+            self._die_step = _DieStep.POWER_OFF
+        else:
+            self._die_step = _DieStep.MOVE_SEPARATION
         self._advance_die_step()
 
     def _after_separation(self) -> None:
@@ -479,6 +573,7 @@ class MeasurementSession(QObject):
         self._paused = False
         self._paused_mid_die = False
         self._busy = False
+        self._safe_power_off_and_close()
         self.failed.emit(message)
 
 
@@ -533,6 +628,7 @@ def measure_Start(
     targets: InspectionTargetList,
     session_dir: Path | None = None,
     instrument_window: InstrumentPanelBase | None = None,
+    power_supply_resource: str | None = None,
     on_die_started: Callable[[int, int], None] | None = None,
     on_die_measured: Callable[[DieMeasurementResult], None] | None = None,
     on_progress: Callable[[int, int], None] | None = None,
@@ -544,6 +640,7 @@ def measure_Start(
         targets=targets,
         instrument_window=instrument_window,
         session_dir=session_dir,
+        power_supply_resource=power_supply_resource,
         parent=parent,
     )
 

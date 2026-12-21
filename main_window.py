@@ -80,6 +80,7 @@ class MainWindow(QMainWindow):
         instrument_type: str | None = None,
         tcp_client: ProberTcpClient | None = None,
         asic_tcp_client: BmtTcpClient | None = None,
+        power_supply_resource: str | None = None,
     ):
         super().__init__()
         self._work_dir = work_dir or Path.cwd()
@@ -91,6 +92,7 @@ class MainWindow(QMainWindow):
             tcp_client if tcp_client is not None else ProberTcpClient(self)
         )
         self._asic_tcp_client = asic_tcp_client
+        self._power_supply_resource = power_supply_resource
         self._attach_tcp_client_to_motor()
         self._read_initial_contact_height()
         self._datalog_session_dir: Path | None = None
@@ -1164,6 +1166,7 @@ class MainWindow(QMainWindow):
             targets=self._inspection_targets,
             session_dir=self._datalog_session_dir,
             instrument_window=instrument_window,
+            power_supply_resource=self._power_supply_resource,
             on_die_started=self._on_measure_die_started,
             on_die_measured=self._on_measure_die_measured,
             on_progress=self._on_measure_progress,
@@ -1341,6 +1344,7 @@ def run_app(work_dir: Path | None = None) -> int:
             ),
             tcp_client=result.tcp_client,
             asic_tcp_client=result.asic_tcp_client,
+            power_supply_resource=result.power_supply_resource,
         )
         position_main_window_at_screen_left(main_window)
         main_window.show()
