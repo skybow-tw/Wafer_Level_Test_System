@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import sys
 import threading
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
+import numpy as np
 from PySide6.QtCore import QObject, Qt, QTimer, Signal, QSize, QRectF
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -442,6 +444,60 @@ def _bolometer_icon(model: BmModelType, selected: bool = False) -> QIcon:
     return QIcon(pixmap)
 
 
+def _asset_path(filename: str) -> Path:
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        bundled = Path(meipass) / "assets" / filename
+        if bundled.is_file():
+            return bundled
+    return Path(__file__).resolve().parent / "assets" / filename
+
+
+def _imu_element_icon(selected: bool = False) -> QIcon:
+    """Load assets/mems_imu_white.ico with transparent background and selected-state color."""
+    icon_path = _asset_path("mems_imu_white.ico")
+    source_pixmap = QIcon(str(icon_path)).pixmap(256, 256)
+    if source_pixmap.isNull():
+        return _dut_icon(DutType.ELEMENT, selected)
+
+    image = source_pixmap.toImage().convertToFormat(QImage.Format.Format_RGBA8888)
+    w, h = image.width(), image.height()
+    arr = np.frombuffer(image.bits(), dtype=np.uint8).reshape((h, w, 4)).copy()
+    rgb = arr[:, :, :3].astype(np.float32)
+    lum = 0.299 * rgb[:, :, 0] + 0.587 * rgb[:, :, 1] + 0.114 * rgb[:, :, 2]
+    min_lum = float(lum.min())
+    denom = max(255.0 - min_lum, 1.0)
+    alpha = np.clip((255.0 - lum) / denom, 0.0, 1.0)
+
+    out = np.empty_like(arr)
+    if selected:
+        out[:, :, :3] = 255
+    else:
+        safe_alpha = np.where(alpha > 1e-3, alpha, 1.0)[:, :, None]
+        fg_rgb = np.clip((rgb - (1.0 - alpha[:, :, None]) * 255.0) / safe_alpha, 0.0, 255.0)
+        out[:, :, :3] = np.rint(fg_rgb).astype(np.uint8)
+    out[:, :, 3] = np.rint(alpha * 255.0).astype(np.uint8)
+
+    result_img = QImage(out.data, w, h, w * 4, QImage.Format.Format_RGBA8888).copy()
+    icon = QIcon()
+    for target_size in (64, 80, 96, 128, 192, 256):
+        scaled = (
+            result_img
+            if target_size == w
+            else result_img.scaled(
+                target_size,
+                target_size,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+        )
+        pixmap = QPixmap.fromImage(scaled)
+        for mode in (QIcon.Mode.Normal, QIcon.Mode.Active, QIcon.Mode.Selected):
+            for state in (QIcon.State.Off, QIcon.State.On):
+                icon.addPixmap(pixmap, mode, state)
+    return icon
+
+
 def _dut_icon(dut: DutType, selected: bool = False) -> QIcon:
     pixmap = QPixmap(72, 72)
     pixmap.fill(Qt.GlobalColor.transparent)
@@ -805,6 +861,15 @@ class GuidedSetupWindow(QMainWindow):
                 button.toggled.connect(
                     lambda checked, btn=button, model=value: btn.setIcon(
                         _bolometer_icon(model, checked)
+                    )
+                )
+            elif value == ImuSubType.COMPONENT:
+                button.setProperty("illustratedChoice", "true")
+                button.setIcon(_imu_element_icon())
+                button.setIconSize(QSize(64, 64))
+                button.toggled.connect(
+                    lambda checked, btn=button: btn.setIcon(
+                        _imu_element_icon(checked)
                     )
                 )
             elif isinstance(value, (DutType, ImuSubType)):

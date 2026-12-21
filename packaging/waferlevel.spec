@@ -32,6 +32,10 @@ datas = [
         str(ROOT / "instruments" / "panels" / "dsa" / "Settings_DSA.toml"),
         "instruments/panels/dsa",
     ),
+    (
+        str(ROOT / "assets" / "mems_imu_white.ico"),
+        "assets",
+    ),
 ]
 datas += collect_data_files("nidaqmx")
 datas += copy_metadata("nidaqmx")
