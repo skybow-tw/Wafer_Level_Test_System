@@ -95,7 +95,7 @@ class BolometerAsicTcpSettingsStore:
 
         def _valid_ms(key: str, default: int) -> int:
             val = raw.get(key)
-            if isinstance(val, int) and not isinstance(val, bool) and 0 <= val <= 10000:
+            if isinstance(val, int) and not isinstance(val, bool) and 0 <= val <= 3000:
                 return val
             return default
 

@@ -1085,7 +1085,7 @@ class GuidedSetupWindow(QMainWindow):
             lbl.setStyleSheet("background-color: transparent;")
             lbl.setToolTip(tooltip)
             spin = QSpinBox()
-            spin.setRange(0, 10000)
+            spin.setRange(0, 3000)
             spin.setSingleStep(50)
             spin.setSuffix(" ms")
             spin.setFixedWidth(85)
