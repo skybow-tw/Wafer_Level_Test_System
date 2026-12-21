@@ -25,13 +25,18 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSizePolicy,
+    QSpinBox,
     QToolButton,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from bolometer_asic_tcp_settings import BolometerAsicTcpSettingsStore, ROIC_CLOCK_OPTIONS
+from bolometer_asic_tcp_settings import (
+    BolometerAsicTcpSettingsStore,
+    PowerSupplyDelays,
+    ROIC_CLOCK_OPTIONS,
+)
 from instruments.bmt_tcp import BmtTcpClient
 from instruments.panels.widgets.ni_device_combo import NiDeviceComboBox
 from instruments.e3648a import E3648A
@@ -91,6 +96,7 @@ class GuidedSetupResult:
     tcp_client: ProberTcpClient | None = None
     asic_tcp_client: BmtTcpClient | None = None
     power_supply_resource: str | None = None
+    power_supply_delays: PowerSupplyDelays = PowerSupplyDelays()
 
 
 _PROBER_BUTTONS: tuple[tuple[str, ProberType], ...] = (
@@ -1065,8 +1071,53 @@ class GuidedSetupWindow(QMainWindow):
             psu_settings_row.addWidget(widget)
         psu_settings_row.addStretch()
         psu_layout.addLayout(psu_settings_row)
+
+        saved_delays = self._asic_tcp_settings.get_power_supply_delays()
+        psu_delay_row = QHBoxLayout()
+        delay_specs = (
+            ("Pre-ON:", saved_delays.pre_on_ms, "移動並下針接觸完成後，發送 OUTP ON 前的等待時間"),
+            ("Post-ON:", saved_delays.post_on_ms, "發送 OUTP ON 後，開始量測前的等待時間"),
+            ("Post-OFF:", saved_delays.post_off_ms, "發送 OUTP OFF 後，開始下一次移動前的等待時間"),
+        )
+        delay_spins: list[QSpinBox] = []
+        for text, initial_ms, tooltip in delay_specs:
+            lbl = QLabel(text)
+            lbl.setStyleSheet("background-color: transparent;")
+            lbl.setToolTip(tooltip)
+            spin = QSpinBox()
+            spin.setRange(0, 10000)
+            spin.setSingleStep(50)
+            spin.setSuffix(" ms")
+            spin.setFixedWidth(85)
+            spin.setValue(initial_ms)
+            spin.setToolTip(tooltip)
+            spin.valueChanged.connect(self._save_psu_delays)
+            delay_spins.append(spin)
+            psu_delay_row.addWidget(lbl)
+            psu_delay_row.addWidget(spin)
+        self.spin_psu_pre_on_ms, self.spin_psu_post_on_ms, self.spin_psu_post_off_ms = (
+            delay_spins
+        )
+        psu_delay_row.addStretch()
+        psu_layout.addLayout(psu_delay_row)
+
         layout.addWidget(psu_group)
         return group
+
+    def _current_psu_delays(self) -> PowerSupplyDelays:
+        return PowerSupplyDelays(
+            pre_on_ms=self.spin_psu_pre_on_ms.value(),
+            post_on_ms=self.spin_psu_post_on_ms.value(),
+            post_off_ms=self.spin_psu_post_off_ms.value(),
+        )
+
+    def _save_psu_delays(self) -> None:
+        delays = self._current_psu_delays()
+        self._asic_tcp_settings.save_power_supply_delays(
+            delays.pre_on_ms,
+            delays.post_on_ms,
+            delays.post_off_ms,
+        )
 
     def _scan_roic_power_supplies(self) -> None:
         combo = self.roic_psu_combo
@@ -1913,6 +1964,7 @@ class GuidedSetupWindow(QMainWindow):
                     and instrument_type == InstrumentType.FUNCTION_TEST_SPI_DAC
                     else None
                 ),
+                power_supply_delays=self._current_psu_delays(),
             )
         )
         self.close()

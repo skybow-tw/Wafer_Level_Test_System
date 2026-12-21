@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QMessageBox, QWidget
 from map_data_reader import InspectionTargetList
 from prober_motor.base import ChuckMotorBase
 from lcr_criterion import BAD_DIE_BIN, GOOD_DIE_BIN, judge_real_lcr_die, judge_virtual_lcr_die
+from bolometer_asic_tcp_settings import PowerSupplyDelays
 from instruments.e3648a import E3648A
 from instruments.panels.registry import DSA_DISPLAY_NAME
 from save_params import get_save_params
@@ -25,10 +26,6 @@ if TYPE_CHECKING:
     from instruments.panels.base import InstrumentPanelBase
 
 logger = logging.getLogger(__name__)
-
-_PSU_PRE_ON_DELAY_MS = 500
-_PSU_POST_ON_DELAY_MS = 100
-_PSU_POST_OFF_DELAY_MS = 100
 
 
 class _DieStep(Enum):
@@ -87,6 +84,7 @@ class MeasurementSession(QObject):
         instrument_window: InstrumentPanelBase | None = None,
         session_dir: Path | None = None,
         power_supply_resource: str | None = None,
+        power_supply_delays: PowerSupplyDelays | None = None,
         power_supply_factory: Callable[[str], E3648A] = E3648A,
         parent: QObject | None = None,
     ) -> None:
@@ -96,6 +94,7 @@ class MeasurementSession(QObject):
         self._instrument_window = instrument_window
         self._session_dir = session_dir
         self._power_supply_resource = power_supply_resource
+        self._power_supply_delays = power_supply_delays or PowerSupplyDelays()
         self._power_supply_factory = power_supply_factory
         self._power_supply: E3648A | None = None
         self._next_index = 0
@@ -360,18 +359,24 @@ class MeasurementSession(QObject):
     def _proceed_after_contact(self) -> None:
         if self._power_supply is not None:
             self._die_step = _DieStep.POWER_ON
-            QTimer.singleShot(_PSU_PRE_ON_DELAY_MS, self._advance_die_step)
+            QTimer.singleShot(
+                self._power_supply_delays.pre_on_ms, self._advance_die_step
+            )
         else:
             self._die_step = _DieStep.START_MEASURE
             self._advance_die_step()
 
     def _after_power_on(self) -> None:
         self._die_step = _DieStep.START_MEASURE
-        QTimer.singleShot(_PSU_POST_ON_DELAY_MS, self._advance_die_step)
+        QTimer.singleShot(
+            self._power_supply_delays.post_on_ms, self._advance_die_step
+        )
 
     def _after_power_off(self) -> None:
         self._die_step = _DieStep.MOVE_SEPARATION
-        QTimer.singleShot(_PSU_POST_OFF_DELAY_MS, self._advance_die_step)
+        QTimer.singleShot(
+            self._power_supply_delays.post_off_ms, self._advance_die_step
+        )
 
     def _start_instrument_measurement(self) -> None:
         instrument = self._instrument_window
@@ -629,6 +634,7 @@ def measure_Start(
     session_dir: Path | None = None,
     instrument_window: InstrumentPanelBase | None = None,
     power_supply_resource: str | None = None,
+    power_supply_delays: PowerSupplyDelays | None = None,
     on_die_started: Callable[[int, int], None] | None = None,
     on_die_measured: Callable[[DieMeasurementResult], None] | None = None,
     on_progress: Callable[[int, int], None] | None = None,
@@ -641,6 +647,7 @@ def measure_Start(
         instrument_window=instrument_window,
         session_dir=session_dir,
         power_supply_resource=power_supply_resource,
+        power_supply_delays=power_supply_delays,
         parent=parent,
     )
 

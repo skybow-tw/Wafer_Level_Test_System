@@ -43,6 +43,7 @@ from prober_motor import ProberType, create_chuck_motor
 from prober_motor.mpi_tp80 import MpiTp80ChuckMotor
 from prober_motor.suss import SussChuckMotor
 from prober_motor.tcp_client import ProberTcpClient
+from bolometer_asic_tcp_settings import PowerSupplyDelays
 from instruments.bmt_tcp import BmtTcpClient
 from wafer_map_view import WaferMapView
 
@@ -81,6 +82,7 @@ class MainWindow(QMainWindow):
         tcp_client: ProberTcpClient | None = None,
         asic_tcp_client: BmtTcpClient | None = None,
         power_supply_resource: str | None = None,
+        power_supply_delays: PowerSupplyDelays | None = None,
     ):
         super().__init__()
         self._work_dir = work_dir or Path.cwd()
@@ -93,6 +95,7 @@ class MainWindow(QMainWindow):
         )
         self._asic_tcp_client = asic_tcp_client
         self._power_supply_resource = power_supply_resource
+        self._power_supply_delays = power_supply_delays or PowerSupplyDelays()
         self._attach_tcp_client_to_motor()
         self._read_initial_contact_height()
         self._datalog_session_dir: Path | None = None
@@ -1167,6 +1170,7 @@ class MainWindow(QMainWindow):
             session_dir=self._datalog_session_dir,
             instrument_window=instrument_window,
             power_supply_resource=self._power_supply_resource,
+            power_supply_delays=self._power_supply_delays,
             on_die_started=self._on_measure_die_started,
             on_die_measured=self._on_measure_die_measured,
             on_progress=self._on_measure_progress,
@@ -1345,6 +1349,7 @@ def run_app(work_dir: Path | None = None) -> int:
             tcp_client=result.tcp_client,
             asic_tcp_client=result.asic_tcp_client,
             power_supply_resource=result.power_supply_resource,
+            power_supply_delays=result.power_supply_delays,
         )
         position_main_window_at_screen_left(main_window)
         main_window.show()

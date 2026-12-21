@@ -14,12 +14,22 @@ SETTINGS_FILE_NAME = "bolometer_asic_tcp_settings.json"
 DEFAULT_IP = "192.168.50.186"
 DEFAULT_PORT = 5000
 ROIC_CLOCK_OPTIONS = ("1MHz", "5MHz", "8MHz", "10MHz")
+DEFAULT_PSU_PRE_ON_DELAY_MS = 500
+DEFAULT_PSU_POST_ON_DELAY_MS = 100
+DEFAULT_PSU_POST_OFF_DELAY_MS = 100
 
 
 @dataclass(frozen=True)
 class BolometerAsicTcpEndpoint:
     ip: str
     port: int
+
+
+@dataclass(frozen=True)
+class PowerSupplyDelays:
+    pre_on_ms: int = DEFAULT_PSU_PRE_ON_DELAY_MS
+    post_on_ms: int = DEFAULT_PSU_POST_ON_DELAY_MS
+    post_off_ms: int = DEFAULT_PSU_POST_OFF_DELAY_MS
 
 
 class BolometerAsicTcpSettingsStore:
@@ -79,6 +89,33 @@ class BolometerAsicTcpSettingsStore:
 
     def save_power_supply_resource(self, resource: str) -> None:
         self._save_settings(power_supply_resource=resource)
+
+    def get_power_supply_delays(self) -> PowerSupplyDelays:
+        raw = self._read_settings()
+
+        def _valid_ms(key: str, default: int) -> int:
+            val = raw.get(key)
+            if isinstance(val, int) and not isinstance(val, bool) and 0 <= val <= 10000:
+                return val
+            return default
+
+        return PowerSupplyDelays(
+            pre_on_ms=_valid_ms("psu_pre_on_delay_ms", DEFAULT_PSU_PRE_ON_DELAY_MS),
+            post_on_ms=_valid_ms("psu_post_on_delay_ms", DEFAULT_PSU_POST_ON_DELAY_MS),
+            post_off_ms=_valid_ms("psu_post_off_delay_ms", DEFAULT_PSU_POST_OFF_DELAY_MS),
+        )
+
+    def save_power_supply_delays(
+        self, pre_on_ms: int, post_on_ms: int, post_off_ms: int
+    ) -> None:
+        try:
+            self._save_settings(
+                psu_pre_on_delay_ms=int(pre_on_ms),
+                psu_post_on_delay_ms=int(post_on_ms),
+                psu_post_off_delay_ms=int(post_off_ms),
+            )
+        except OSError as exc:
+            logger.warning("Unable to save %s: %s", self._path, exc)
 
     def get_test_items(
         self, labels: tuple[str, ...], defaults: tuple[str, ...]
