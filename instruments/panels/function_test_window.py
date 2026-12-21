@@ -645,12 +645,21 @@ class FunctionTestWindow(InstrumentPanelBase):
                 self._standalone_daq_device if self._standalone
                 else self._roic_settings.get_daq_device()
             )
+            self._reply_buffer = b""
+            client.send("PI5, SPI_WrtRegMap_Dig,0x3F,0x01\n")
+            client.send("PI5, SPI_WrtRegMap_Dig,0x0E,0x88\n")
+            reg_0f = self._read_dig_register(client, "0x0F")
+            client.send(f"PI5, SPI_WrtRegMap_Dig,0x0F,0x{reg_0f | 0x0F:02X}\n")
+            client.send("PI5, SPI_WrtRegMap_Dig,0x3F,0x00\n")
+            reg_31 = self._read_dig_register(client, "0x31")
+            client.send(f"PI5, SPI_WrtRegMap_Dig,0x31,0x{reg_31 & 0x3F:02X}\n")
             addresses = ("0x2E", "0x2F", "0x30")
             measurements = []
             for index, code in enumerate(_DAC_CODES):
                 for address in addresses:
                     client.send(f"PI5, SPI_WrtRegMap_Dig,{address},{code}\n")
-                client.send("PI5, SPI_WrtRegMap_Dig,0x31,0x01\n")
+                reg_31 = self._read_dig_register(client, "0x31")
+                client.send(f"PI5, SPI_WrtRegMap_Dig,0x31,0x{reg_31 | 0x01:02X}\n")
                 sleep(1)
                 readings = read_roic_voltages(device)
                 if len(readings) != 7:
@@ -662,6 +671,32 @@ class FunctionTestWindow(InstrumentPanelBase):
             self._dac_finished.emit([], str(exc))
         else:
             self._dac_finished.emit(measurements, "")
+
+    def _read_dig_register(self, client: BmtTcpClient, address: str) -> int:
+        client.send(f"PI5, SPI_RdRegMap_Dig,{address}\n")
+        deadline = monotonic() + 5
+        expected_addr = int(address, 16)
+        while (remaining := deadline - monotonic()) > 0:
+            while b"\n" in self._reply_buffer:
+                line, _, self._reply_buffer = self._reply_buffer.partition(b"\n")
+                parts = [part.strip() for part in line.decode(errors="replace").split(",")]
+                if len(parts) == 3 and parts[0] == "Reg_Dig":
+                    try:
+                        reply_addr = int(parts[1], 16)
+                        reply_val = int(parts[2], 16)
+                    except ValueError as exc:
+                        raise ValueError(f"Unexpected register reply: {line!r}") from exc
+                    if reply_addr == expected_addr:
+                        return reply_val
+                raise ValueError(f"Unexpected register reply: {line!r}")
+            chunk = client.recv(timeout=remaining)
+            if not chunk:
+                client.disconnect()
+                raise ConnectionError("Server disconnected.")
+            self._reply_buffer += chunk
+            if len(self._reply_buffer) > 65536:
+                raise ValueError("Server reply is too long.")
+        raise TimeoutError(f"Timed out waiting for register {address} reply.")
 
     def _wait_for_bgr_ack(self, client: BmtTcpClient) -> None:
         deadline = monotonic() + 5
