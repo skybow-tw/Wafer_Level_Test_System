@@ -1001,7 +1001,6 @@ class GuidedSetupWindow(QMainWindow):
             self.psu_ch_spins.append(spin)
             psu_settings_row.addWidget(ch_label)
             psu_settings_row.addWidget(spin)
-        psu_settings_row.addStretch()
         self.btn_psu_set = QPushButton("Set")
         self.btn_psu_set.clicked.connect(self._on_psu_set_clicked)
         self.btn_psu_output = QPushButton("Output")
@@ -1012,6 +1011,7 @@ class GuidedSetupWindow(QMainWindow):
         self._set_psu_lamp(False)
         for widget in (self.btn_psu_set, self.btn_psu_output, self.psu_output_lamp):
             psu_settings_row.addWidget(widget)
+        psu_settings_row.addStretch()
         layout.addLayout(psu_settings_row)
         return group
 
