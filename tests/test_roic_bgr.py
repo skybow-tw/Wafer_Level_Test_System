@@ -481,6 +481,7 @@ class BgrMeasurementTest(unittest.TestCase):
         self.assertEqual(wait.call_args_list, [unittest.mock.call(1)] * 5)
         self.assertEqual(self.client.sent, [
             "PI5, SPI_WrtRegMap_Dig,0x3F,0x01\n",
+            "PI5, SPI_WrtRegMap_Dig,0x12,0xBF\n",
             "PI5, SPI_WrtRegMap_Dig,0x0E,0x88\n",
             "PI5, SPI_RdRegMap_Dig,0x0F\n",
             "PI5, SPI_WrtRegMap_Dig,0x0F,0x5F\n",
@@ -575,6 +576,7 @@ class BgrMeasurementTest(unittest.TestCase):
                 "PI5, SetBGR_2uA", "DAQ",
                 "PI5, SetBGR_4uA", "DAQ",
                 "PI5, SPI_WrtRegMap_Dig,0x3F,0x01",
+                "PI5, SPI_WrtRegMap_Dig,0x12,0xBF",
                 "PI5, SPI_WrtRegMap_Dig,0x0E,0x88",
                 "PI5, SPI_RdRegMap_Dig,0x0F",
                 "PI5, SPI_WrtRegMap_Dig,0x0F,0xAF",
