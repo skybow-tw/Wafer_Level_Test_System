@@ -371,10 +371,10 @@ class BgrMeasurementTest(unittest.TestCase):
 
     def test_each_bgr_setting_precedes_its_daq_read(self) -> None:
         readings = [
-            [0.00499, 0, 0, 0, 0.8, 2.2, 1.47],
-            [0, 0.00999, 0, 0, 0.8, 2.2, 1.47],
-            [0, 0, 0.01989, 0, 0.8, 2.2, 1.47],
-            [0, 0, 0, 0.04001, 0.8, 2.2, 1.47],
+            [0.00499, 0, 0, 0, 0.8, 2.2, 1.47, 1.8],
+            [0, 0.00999, 0, 0, 0.8, 2.2, 1.47, 1.8],
+            [0, 0, 0.01989, 0, 0.8, 2.2, 1.47, 1.8],
+            [0, 0, 0, 0.04001, 0.8, 2.2, 1.47, 1.8],
         ]
         events: list[str] = []
         original_send = self.client.send
@@ -457,8 +457,8 @@ class BgrMeasurementTest(unittest.TestCase):
         ])
         with (
             patch("instruments.panels.function_test_window.read_roic_voltages", side_effect=[
-                *([[0, 0, 0, 0, 0.8, 2.2, 1.47]] * 4),
-                [0, 0, 0, 0, 0.9, 2.3, 1.57],
+                *([[0, 0, 0, 0, 0.8, 2.2, 1.47, 1.8]] * 4),
+                [0, 0, 0, 0, 0.9, 2.3, 1.57, 1.8],
             ]) as read_daq,
             patch("instruments.panels.function_test_window.sleep",
                   side_effect=record_displayed_rows) as wait,
@@ -528,12 +528,12 @@ class BgrMeasurementTest(unittest.TestCase):
 
         readings = iter(
             [
-                [0.005, 0, 0, 0, 0.8, 2.2, 1.47],
-                [0, 0.01, 0, 0, 0.8, 2.2, 1.47],
-                [0, 0, 0.02, 0, 0.8, 2.2, 1.47],
-                [0, 0, 0, 0.04, 0.8, 2.2, 1.47],
-                *([[0, 0, 0, 0, 0.8, 2.2, 1.47]] * 4),
-                [0, 0, 0, 0, 0.9, 2.3, 1.57],
+                [0.005, 0, 0, 0, 0.8, 2.2, 1.47, 1.8],
+                [0, 0.01, 0, 0, 0.8, 2.2, 1.47, 1.8],
+                [0, 0, 0.02, 0, 0.8, 2.2, 1.47, 1.8],
+                [0, 0, 0, 0.04, 0.8, 2.2, 1.47, 1.8],
+                *([[0, 0, 0, 0, 0.8, 2.2, 1.47, 1.8]] * 4),
+                [0, 0, 0, 0, 0.9, 2.3, 1.57, 1.8],
             ]
         )
 

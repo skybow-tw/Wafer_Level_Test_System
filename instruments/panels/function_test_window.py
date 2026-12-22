@@ -79,6 +79,7 @@ class FunctionTestWindow(InstrumentPanelBase):
     _bgr_finished = Signal(str)
     _dac_row_received = Signal(int, object)
     _dac_finished = Signal(object, str)
+    _por_finished = Signal(object, str)
     _standalone_finished = Signal(str, str, str, str)
     _psu_op_finished = Signal(str, bool, str)
 
@@ -128,6 +129,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._bgr_finished.connect(self._apply_bgr_finished)
         self._dac_row_received.connect(self._apply_dac_row)
         self._dac_finished.connect(self._apply_dac_result)
+        self._por_finished.connect(self._apply_por_result)
         root = QWidget(self)
         layout = QHBoxLayout(root)
         layout.setContentsMargins(16, 16, 16, 16)
@@ -401,6 +403,23 @@ class FunctionTestWindow(InstrumentPanelBase):
         dac_results.addWidget(self._make_dac_chart())
         dac_results.addStretch()
         analog_layout.addLayout(dac_results, 3, 0, 1, 3)
+
+        self.check_por_button = QPushButton("Check POR")
+        self.check_por_button.setFixedSize(130, 30)
+        self.check_por_button.clicked.connect(self._check_por)
+        analog_layout.addWidget(self.check_por_button, 4, 0, Qt.AlignmentFlag.AlignLeft)
+        por_row = QHBoxLayout()
+        por_label = QLabel("POR:")
+        por_label.setStyleSheet(_TRANSPARENT_LABEL)
+        por_row.addWidget(por_label)
+        self._por_voltage_display = self._make_analog_display(analog, "00.00")
+        por_row.addWidget(self._por_voltage_display)
+        por_unit = QLabel("V")
+        por_unit.setStyleSheet(_TRANSPARENT_LABEL)
+        por_row.addWidget(por_unit)
+        por_row.addStretch()
+        analog_layout.addLayout(por_row, 4, 1, 1, 2)
+
         sections.addWidget(analog, alignment=Qt.AlignmentFlag.AlignLeft)
         sections.addStretch()
         self.setCentralWidget(root)
@@ -662,6 +681,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             self.start_button,
             self.check_bgr_button,
             self.check_dac_button,
+            self.check_por_button,
             self.enable_sync_button,
             self.exit_button,
         ):
@@ -686,6 +706,40 @@ class FunctionTestWindow(InstrumentPanelBase):
         for row in range(self._dac_table.rowCount()):
             self._set_dac_row_text(row, ("--", "--", "--"))
         Thread(target=self._read_dac_voltages, daemon=True).start()
+
+    def _check_por(self) -> None:
+        if not self._begin_analog_check():
+            return
+        self._por_voltage_display.display("--")
+        Thread(target=self._read_por_voltage, daemon=True).start()
+
+    def _read_por_voltage(self) -> None:
+        try:
+            device = (
+                self._standalone_daq_device if self._standalone
+                else self._roic_settings.get_daq_device()
+            )
+            readings = read_roic_voltages(device)
+            if len(readings) != 8:
+                raise RuntimeError("Expected eight voltage readings from NI DAQ.")
+            voltage = readings[7]
+        except Exception as exc:
+            self._por_finished.emit(None, str(exc))
+        else:
+            self._por_finished.emit(voltage, "")
+
+    @Slot(object, str)
+    def _apply_por_result(self, voltage: object, error: str) -> None:
+        self._analog_reading = False
+        self._update_command_buttons()
+        if error:
+            self._por_voltage_display.display("--")
+            QMessageBox.warning(self, "POR check failed", error)
+            return
+        if isinstance(voltage, (int, float)):
+            voltage_text = f"{voltage:05.2f}"
+            self._por_voltage_display.setDigitCount(max(6, len(voltage_text)))
+            self._por_voltage_display.display(voltage_text)
 
     def _update_bgr_current(self, index: int) -> None:
         voltage = self._bgr_voltages[index]
@@ -716,8 +770,8 @@ class FunctionTestWindow(InstrumentPanelBase):
                 client.send(f"PI5, SetBGR_{target}uA\n")
                 self._wait_for_bgr_ack(client)
                 values = read_roic_voltages(device)
-                if len(values) != 7:
-                    raise RuntimeError("Expected seven voltage readings from NI DAQ.")
+                if len(values) != 8:
+                    raise RuntimeError("Expected eight voltage readings from NI DAQ.")
                 self._bgr_voltage_received.emit(index, values[index])
         except Exception as exc:
             self._bgr_finished.emit(str(exc))
@@ -750,8 +804,8 @@ class FunctionTestWindow(InstrumentPanelBase):
                 client.send(f"PI5, SPI_WrtRegMap_Dig,0x31,0x{reg_31 | 0x01:02X}\n")
                 sleep(1)
                 readings = read_roic_voltages(device)
-                if len(readings) != 7:
-                    raise RuntimeError("Expected seven voltage readings from NI DAQ.")
+                if len(readings) != 8:
+                    raise RuntimeError("Expected eight voltage readings from NI DAQ.")
                 voltages = readings[4:7]
                 measurements.append(voltages)
                 self._dac_row_received.emit(index, voltages)
@@ -867,6 +921,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         self.enable_sync_button.setEnabled(clock_enabled and not self._sync_checks_enabled)
         self.check_bgr_button.setEnabled(connected)
         self.check_dac_button.setEnabled(connected)
+        self.check_por_button.setEnabled(True)
         self.start_button.setEnabled(connected)
         for switch in self._test_switches.values():
             switch.setEnabled(connected)
@@ -1022,6 +1077,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             self.start_button.setEnabled(False)
             self.check_bgr_button.setEnabled(False)
             self.check_dac_button.setEnabled(False)
+            self.check_por_button.setEnabled(False)
             self.enable_sync_button.setEnabled(False)
             self.exit_button.setEnabled(False)
             if check in _REGISTER_READS:
