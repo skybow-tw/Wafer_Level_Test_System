@@ -392,7 +392,7 @@ class FunctionTestWindow(InstrumentPanelBase):
                 item = QTableWidgetItem("0.000")
                 item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 self._dac_table.setItem(row, column, item)
-            self._dac_table.setRowHeight(row, 30)
+            self._dac_table.setRowHeight(row, 25)
         frame = 2 * self._dac_table.frameWidth()
         self._dac_table.setFixedSize(
             header.length() + frame,
