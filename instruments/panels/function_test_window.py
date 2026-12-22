@@ -914,6 +914,8 @@ class FunctionTestWindow(InstrumentPanelBase):
                 parts = [
                     part.strip() for part in line.decode(errors="replace").split(",")
                 ]
+                if len(parts) >= 2 and parts[0] == "SPI_WrtRegMap_Dig" and parts[1] == "OK":
+                    continue
                 if len(parts) == 3 and parts[0] == "Reg_Dig":
                     try:
                         reply_addr = int(parts[1], 16)
