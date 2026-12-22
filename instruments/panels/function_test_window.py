@@ -37,7 +37,7 @@ from datalog import sanitize_path_component
 from instruments.bmt_tcp import BmtTcpClient
 from instruments.e3648a import E3648A
 from instruments.panels.base import InstrumentPanelBase
-from instruments.pxi4461 import read_roic_voltages
+from instruments.pxi4461 import RoicDaqSession, read_roic_voltages
 from save_params import get_save_params
 
 _CLOCK_REPLY = re.compile(
@@ -105,6 +105,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._psu_busy = False
         self._psu_output_on = False
         self._por_voltage: float | None = None
+        self._daq_session: RoicDaqSession | None = None
         self._reply_buffer = b""
         self._clock_rows: dict[str, tuple[QLCDNumber, QLabel, QLabel]] = {}
         self._pending_checks: deque[str] = deque()
@@ -661,6 +662,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         self.close()
 
     def closeEvent(self, event) -> None:
+        self._close_daq_session()
         if self._standalone_starting:
             self._cancel_standalone_startup()
         elif self._standalone and self._tcp_client is not None and not self._standalone_cancelled.is_set():
@@ -715,13 +717,28 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._por_voltage_display.display("--")
         Thread(target=self._read_por_voltage, daemon=True).start()
 
+    def _read_daq_voltages(self, device: str | None) -> list[float]:
+        session = self._daq_session
+        if session is not None:
+            return session.read()
+        return read_roic_voltages(device)
+
+    def _close_daq_session(self) -> None:
+        session = self._daq_session
+        self._daq_session = None
+        if session is not None:
+            try:
+                session.close()
+            except Exception as exc:
+                logger.warning("Unable to close ROIC DAQ session: %s", exc)
+
     def _read_por_voltage(self) -> None:
         try:
             device = (
                 self._standalone_daq_device if self._standalone
                 else self._roic_settings.get_daq_device()
             )
-            readings = read_roic_voltages(device)
+            readings = self._read_daq_voltages(device)
             if len(readings) != 8:
                 raise RuntimeError("Expected eight voltage readings from NI DAQ.")
             voltage = readings[7]
@@ -778,7 +795,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             for index, target in enumerate(_BGR_TARGETS):
                 client.send(f"PI5, SetBGR_{target}uA\n")
                 self._wait_for_bgr_ack(client)
-                values = read_roic_voltages(device)
+                values = self._read_daq_voltages(device)
                 if len(values) != 8:
                     raise RuntimeError("Expected eight voltage readings from NI DAQ.")
                 self._bgr_voltage_received.emit(index, values[index])
@@ -812,7 +829,7 @@ class FunctionTestWindow(InstrumentPanelBase):
                 reg_31 = self._read_dig_register(client, "0x31")
                 client.send(f"PI5, SPI_WrtRegMap_Dig,0x31,0x{reg_31 | 0x01:02X}\n")
                 sleep(1)
-                readings = read_roic_voltages(device)
+                readings = self._read_daq_voltages(device)
                 if len(readings) != 8:
                     raise RuntimeError("Expected eight voltage readings from NI DAQ.")
                 voltages = readings[4:7]
@@ -983,6 +1000,16 @@ class FunctionTestWindow(InstrumentPanelBase):
             self._dac_measurements = None
         if "POR" in checks:
             self._por_voltage = None
+        if self._automated_measurement and any(
+            check in checks for check in ("BGR_Current", "DAC", "POR")
+        ):
+            device = (
+                self._standalone_daq_device if self._standalone
+                else self._roic_settings.get_daq_device()
+            )
+            if self._daq_session is None or self._daq_session.device_name != device:
+                self._close_daq_session()
+                self._daq_session = RoicDaqSession(device)
         if any(check in checks for check in ("Write_FF", "Write_00")):
             self._write_read_status = {}
             self._write_read_rows = {}
@@ -1050,6 +1077,8 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._send_command("PI5, EN_OP\n")
 
     def _finish_sequence(self, check: str, error: str) -> None:
+        if self._active_sequence is not None:
+            self._close_daq_session()
         button = self._active_sequence
         self._active_sequence = None
         self._pending_checks.clear()
