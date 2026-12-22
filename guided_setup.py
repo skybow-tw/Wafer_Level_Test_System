@@ -41,7 +41,7 @@ from instruments.bmt_tcp import BmtTcpClient
 from instruments.panels.widgets.ni_device_combo import NiDeviceComboBox
 from instruments.e3648a import E3648A
 from instruments.gpib_scanner import list_e3648a_power_supplies
-from instruments.pxi4461 import list_roic_daq_devices
+from instruments.roic_daq import list_roic_daq_devices
 from prober_motor import ProberType, create_chuck_motor
 from prober_motor.base import ChuckMotorBase
 from prober_motor.mpi_tp80 import MpiTp80ChuckMotor

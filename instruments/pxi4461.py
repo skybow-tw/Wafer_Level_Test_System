@@ -86,97 +86,6 @@ def _load_nidaqmx():
     return nidaqmx
 
 
-def list_roic_daq_devices() -> list[tuple[str, bool]]:
-    """List NI devices with ai0 through ai7, including simulated devices."""
-    return _roic_daq_devices(_load_nidaqmx())
-
-
-def _roic_daq_devices(nidaqmx) -> list[tuple[str, bool]]:
-    devices = []
-    for device in nidaqmx.system.System.local().devices:
-        channels = set(device.ai_physical_chans.channel_names)
-        if all(f"{device.name}/ai{index}" in channels for index in range(8)):
-            devices.append((device.name, device.is_simulated))
-    return devices
-
-
-ROIC_SAMPLE_RATE_HZ = 1000.0
-ROIC_SAMPLES_PER_CHANNEL = 100
-
-
-class RoicDaqSession:
-    """Reusable NI-DAQmx Task for ROIC ai0:3 (+/-1 V) and ai4:7 (+/-10 V)."""
-
-    def __init__(self, device_name: str | None = None) -> None:
-        self._device_name = device_name
-        self._task = None
-
-    @property
-    def device_name(self) -> str | None:
-        return self._device_name
-
-    def open(self) -> None:
-        if self._task is not None:
-            return
-        nidaqmx = _load_nidaqmx()
-        devices = [name for name, _ in _roic_daq_devices(nidaqmx)]
-        if self._device_name is not None and self._device_name not in devices:
-            raise RuntimeError(
-                f"Selected NI DAQ device {self._device_name} is unavailable or lacks ai0 through ai7."
-            )
-        if not devices:
-            raise RuntimeError("No NI DAQ device has analog inputs ai0 through ai7.")
-        if self._device_name is None and len(devices) > 1:
-            raise RuntimeError(
-                f"Multiple NI DAQ devices have ai0 through ai7: {', '.join(devices)}"
-            )
-        device = self._device_name or devices[0]
-        task = nidaqmx.Task()
-        try:
-            task.ai_channels.add_ai_voltage_chan(
-                f"{device}/ai0:3", min_val=-1.0, max_val=1.0
-            )
-            task.ai_channels.add_ai_voltage_chan(
-                f"{device}/ai4:7", min_val=-10.0, max_val=10.0
-            )
-            task.timing.cfg_samp_clk_timing(
-                rate=ROIC_SAMPLE_RATE_HZ,
-                samps_per_chan=ROIC_SAMPLES_PER_CHANNEL,
-            )
-        except Exception:
-            task.close()
-            raise
-        self._task = task
-
-    def read(self) -> list[float]:
-        if self._task is None:
-            self.open()
-        samples = self._task.read(
-            number_of_samples_per_channel=ROIC_SAMPLES_PER_CHANNEL,
-            timeout=5.0,
-        )
-        return [float(sum(channel) / len(channel)) for channel in samples]
-
-    def close(self) -> None:
-        task = self._task
-        self._task = None
-        if task is not None:
-            task.close()
-
-    def __enter__(self) -> RoicDaqSession:
-        self.open()
-        return self
-
-    def __exit__(self, exc_type, exc, tb) -> None:
-        self.close()
-
-
-def read_roic_voltages(device_name: str | None = None) -> list[float]:
-    """Read and average ai0 through ai7 on the selected or only compatible NI device."""
-    with RoicDaqSession(device_name) as session:
-        return session.read()
-
-
 def list_pxi4461_devices() -> list[Pxi4461DeviceInfo]:
     """Return connected NI devices whose product type or name includes 4461."""
     nidaqmx = _load_nidaqmx()
@@ -310,8 +219,10 @@ def analyze_tone(
 
 def _channel_samples(read_data, channel_count: int, channel_index: int) -> list[float]:
     if channel_count <= 1:
-        if isinstance(read_data, (list, tuple)) and read_data and isinstance(
-            read_data[0], (list, tuple)
+        if (
+            isinstance(read_data, (list, tuple))
+            and read_data
+            and isinstance(read_data[0], (list, tuple))
         ):
             return [float(value) for value in read_data[0]]
         return [float(value) for value in read_data]
@@ -347,23 +258,21 @@ def measure_tone(
             f"{PXI4461_DC_OFFSET_MAX_V:g} V。"
         )
     peak = vpp / 2.0
-    ao_limit = min(abs(settings.ao_max_v), abs(settings.ao_min_v), PXI4461_AO_PEAK_MAX_V)
+    ao_limit = min(
+        abs(settings.ao_max_v), abs(settings.ao_min_v), PXI4461_AO_PEAK_MAX_V
+    )
     if peak + abs(dc_offset) > ao_limit + 1e-12:
         raise ValueError(f"Vpp/2 加上 |DC Offset| 不可超過 {ao_limit:g} V。")
 
     nidaqmx = _load_nidaqmx()
     acquisition_type = nidaqmx.constants.AcquisitionType
     device_name = settings.ao_device_name
-    desired_rate, n_samples = _plan_acquisition(
-        frequency_hz, settings.sample_rate_hz
-    )
+    desired_rate, n_samples = _plan_acquisition(frequency_hz, settings.sample_rate_hz)
     timeout_s = max(5.0, n_samples / max(desired_rate, 1.0) + 2.0)
 
     stimulus_channel = settings.ai_stimulus_channel
     response_channel = settings.ai_response_channel
-    capture_stimulus = bool(
-        stimulus_channel and stimulus_channel != response_channel
-    )
+    capture_stimulus = bool(stimulus_channel and stimulus_channel != response_channel)
     ai_channels = [response_channel]
     if capture_stimulus:
         ai_channels.insert(0, stimulus_channel)
@@ -390,9 +299,7 @@ def measure_tone(
             )
         ai_task.ai_channels.add_ai_voltage_chan(
             response_channel,
-            terminal_config=_terminal_config(
-                nidaqmx, settings.ai_response_terminal
-            ),
+            terminal_config=_terminal_config(nidaqmx, settings.ai_response_terminal),
             min_val=settings.ai_response_min_v,
             max_val=settings.ai_response_max_v,
         )
@@ -408,9 +315,7 @@ def measure_tone(
             sample_mode=acquisition_type.FINITE,
             samps_per_chan=n_samples,
         )
-        waveform = _generate_sine(
-            frequency_hz, vpp, sample_rate, n_samples, dc_offset
-        )
+        waveform = _generate_sine(frequency_hz, vpp, sample_rate, n_samples, dc_offset)
         ao_task.write(waveform, auto_start=False)
         ai_task.start()
         ao_task.start()
@@ -424,20 +329,14 @@ def measure_tone(
     if capture_stimulus:
         stimulus_samples = _channel_samples(read_data, channel_count, 0)
         response_samples = _channel_samples(read_data, channel_count, 1)
-        stim_mag, stim_phase = analyze_tone(
-            stimulus_samples, sample_rate, frequency_hz
-        )
-        resp_mag, resp_phase = analyze_tone(
-            response_samples, sample_rate, frequency_hz
-        )
+        stim_mag, stim_phase = analyze_tone(stimulus_samples, sample_rate, frequency_hz)
+        resp_mag, resp_phase = analyze_tone(response_samples, sample_rate, frequency_hz)
         magnitude = resp_mag / stim_mag if stim_mag > 1e-12 else resp_mag
         phase_deg = _wrap_phase_deg(resp_phase - stim_phase)
         sample_count = len(response_samples)
     else:
         response_samples = _channel_samples(read_data, 1, 0)
-        magnitude, phase_deg = analyze_tone(
-            response_samples, sample_rate, frequency_hz
-        )
+        magnitude, phase_deg = analyze_tone(response_samples, sample_rate, frequency_hz)
         sample_count = len(response_samples)
 
     return ToneMeasurement(

@@ -37,14 +37,16 @@ from datalog import sanitize_path_component
 from instruments.bmt_tcp import BmtTcpClient
 from instruments.e3648a import E3648A
 from instruments.panels.base import InstrumentPanelBase
-from instruments.pxi4461 import RoicDaqSession, read_roic_voltages
+from instruments.roic_daq import read_roic_voltages
 from save_params import get_save_params
 
 _CLOCK_REPLY = re.compile(
     rb"(PCLK_Check|V_SYNC_Check|H_SYNC_Check),\s*(PASS|FAIL),\s*([0-9]+(?:\.[0-9]+)?)\s*(MHz|kHz|Hz)"
 )
 _CLOCK_UNITS = {"PCLK_Check": "MHz", "V_SYNC_Check": "Hz", "H_SYNC_Check": "kHz"}
-_WRITE_REPLY = re.compile(rb"(Write_FF|Write_00),Digital,(PASS|FAIL),Analog,(PASS|FAIL)")
+_WRITE_REPLY = re.compile(
+    rb"(Write_FF|Write_00),Digital,(PASS|FAIL),Analog,(PASS|FAIL)"
+)
 _TRANSPARENT_LABEL = "background-color: transparent;"
 _BGR_TARGETS = ("0.5", "1", "2", "4")
 _DAC_CODES = ("0x00", "0x40", "0x80", "0xBF", "0xFF")
@@ -90,7 +92,9 @@ class FunctionTestWindow(InstrumentPanelBase):
         work_dir: Path | None = None,
         tcp_client: BmtTcpClient | None = None,
     ) -> None:
-        super().__init__("Bolometer ROIC Function Tester (RPI5)", parent=parent, work_dir=work_dir)
+        super().__init__(
+            "Bolometer ROIC Function Tester (RPI5)", parent=parent, work_dir=work_dir
+        )
         self._tcp_client = tcp_client
         self._roic_settings = BolometerAsicTcpSettingsStore(work_dir)
         self._standalone = False
@@ -105,7 +109,6 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._psu_busy = False
         self._psu_output_on = False
         self._por_voltage: float | None = None
-        self._daq_session: RoicDaqSession | None = None
         self._reply_buffer = b""
         self._clock_rows: dict[str, tuple[QLCDNumber, QLabel, QLabel]] = {}
         self._pending_checks: deque[str] = deque()
@@ -115,7 +118,9 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._dac_measurements: list[list[float]] | None = None
         self._write_read_status: dict[str, tuple[str, str]] = {}
         self._write_read_rows: dict[str, dict[str, list[tuple[str, str, str]]]] = {}
-        self._read_register_snapshot: dict[str, list[tuple[str, str, str]]] | None = None
+        self._read_register_snapshot: dict[str, list[tuple[str, str, str]]] | None = (
+            None
+        )
         self._active_sequence: QPushButton | None = None
         self._command_buttons: list[QPushButton] = []
         self._clock_check_buttons: list[QPushButton] = []
@@ -177,7 +182,9 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._test_switches: dict[str, QPushButton] = {}
         for label, _steps in _TEST_OPTIONS:
             row = QHBoxLayout()
-            caption = QLabel(_TEST_ITEM_CAPTIONS.get(label, label), test_selection_group)
+            caption = QLabel(
+                _TEST_ITEM_CAPTIONS.get(label, label), test_selection_group
+            )
             caption.setStyleSheet(_TRANSPARENT_LABEL)
             switch = QPushButton(test_selection_group)
             switch.setCheckable(True)
@@ -188,7 +195,9 @@ class FunctionTestWindow(InstrumentPanelBase):
                 "QPushButton:checked { background: #2E7D32; }"
             )
             switch.toggled.connect(
-                lambda checked, toggle=switch: toggle.setText("ON" if checked else "OFF")
+                lambda checked, toggle=switch: toggle.setText(
+                    "ON" if checked else "OFF"
+                )
             )
             switch.setText("ON" if switch.isChecked() else "OFF")
             self._test_switches[label] = switch
@@ -214,11 +223,13 @@ class FunctionTestWindow(InstrumentPanelBase):
         self.enable_sync_button.setFixedSize(130, 30)
         self.enable_sync_button.clicked.connect(self._enable_operation)
         sync_layout.addWidget(self.enable_sync_button, 0, 0)
-        for index, (name, check) in enumerate((
-            ("Check PCLK", "PCLK_Check"),
-            ("Check V_SYNC", "V_SYNC_Check"),
-            ("Check H_SYNC", "H_SYNC_Check"),
-        )):
+        for index, (name, check) in enumerate(
+            (
+                ("Check PCLK", "PCLK_Check"),
+                ("Check V_SYNC", "V_SYNC_Check"),
+                ("Check H_SYNC", "H_SYNC_Check"),
+            )
+        ):
             button = self._make_command_button(name, f"PI5, {check}\n")
             self._clock_check_buttons.append(button)
             display = QLCDNumber()
@@ -242,7 +253,9 @@ class FunctionTestWindow(InstrumentPanelBase):
                 button.setStyleSheet(
                     "QPushButton:disabled { background-color: #e4e4e4; color: #777; }"
                 )
-                for column, widget in enumerate((button, display, unit, lamp, status_label), 1):
+                for column, widget in enumerate(
+                    (button, display, unit, lamp, status_label), 1
+                ):
                     sync_layout.addWidget(widget, index - 1, column)
             self._clock_rows[check] = display, lamp, status_label
         pclk_layout.addStretch()
@@ -305,7 +318,9 @@ class FunctionTestWindow(InstrumentPanelBase):
         analog_layout = QGridLayout(analog)
         analog_layout.setColumnStretch(2, 1)
         self.check_bgr_button = QPushButton("Check BGR")
-        self.check_bgr_button.setToolTip("電流 (µA) = 量測電壓 (V) ÷ RL (Ω) × 1,000,000")
+        self.check_bgr_button.setToolTip(
+            "電流 (µA) = 量測電壓 (V) ÷ RL (Ω) × 1,000,000"
+        )
         self.check_bgr_button.setFixedSize(130, 30)
         self.check_bgr_button.clicked.connect(self._check_bgr_current)
         bgr_controls = QVBoxLayout()
@@ -327,10 +342,14 @@ class FunctionTestWindow(InstrumentPanelBase):
             ("220K", 220000),
         ):
             self._bgr_resistance_combo.addItem(label_text, ohms)
-        self._bgr_resistance_combo.setCurrentIndex(self._bgr_resistance_combo.findData(10000))
+        self._bgr_resistance_combo.setCurrentIndex(
+            self._bgr_resistance_combo.findData(10000)
+        )
         self._bgr_resistance_combo.setFixedWidth(65)
         self._bgr_resistance_combo.setAccessibleName("BGR resistance")
-        self._bgr_resistance_combo.currentIndexChanged.connect(self._update_all_bgr_currents)
+        self._bgr_resistance_combo.currentIndexChanged.connect(
+            self._update_all_bgr_currents
+        )
         resistance_row.addWidget(self._bgr_resistance_combo)
         resistance_unit = QLabel("Ω")
         resistance_unit.setStyleSheet(_TRANSPARENT_LABEL)
@@ -342,10 +361,13 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._bgr_voltage_displays: list[QLCDNumber] = []
         self._bgr_current_displays: list[QLCDNumber] = []
         self._bgr_voltages: list[float | None] = [None] * 4
-        bgr_label_width = max(
-            analog.fontMetrics().horizontalAdvance(f"{target}uA:")
-            for target in _BGR_TARGETS
-        ) + 4
+        bgr_label_width = (
+            max(
+                analog.fontMetrics().horizontalAdvance(f"{target}uA:")
+                for target in _BGR_TARGETS
+            )
+            + 4
+        )
         for index, target in enumerate(_BGR_TARGETS):
             row, column = divmod(index, 2)
             bgr_row = QHBoxLayout()
@@ -377,16 +399,24 @@ class FunctionTestWindow(InstrumentPanelBase):
         analog_layout.addWidget(self.check_dac_button, 2, 0, Qt.AlignmentFlag.AlignLeft)
         self._dac_table = QTableWidget(len(_DAC_CODES), 4, analog)
         self._dac_table.setAccessibleName("DAC voltage readings")
-        self._dac_table.setHorizontalHeaderLabels(("Code", "VL (V)", "VH (V)", "VREF (V)"))
+        self._dac_table.setHorizontalHeaderLabels(
+            ("Code", "VL (V)", "VH (V)", "VREF (V)")
+        )
         self._dac_table.verticalHeader().hide()
         self._dac_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self._dac_table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self._dac_table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._dac_table.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self._dac_table.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
         header = self._dac_table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
         self._dac_table.ensurePolished()
         for column in range(self._dac_table.columnCount()):
-            self._dac_table.setColumnWidth(column, max(76, header.sectionSizeHint(column)))
+            self._dac_table.setColumnWidth(
+                column, max(76, header.sectionSizeHint(column))
+            )
         for row, code in enumerate(_DAC_CODES):
             code_item = QTableWidgetItem(code)
             code_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -399,7 +429,9 @@ class FunctionTestWindow(InstrumentPanelBase):
         frame = 2 * self._dac_table.frameWidth()
         self._dac_table.setFixedSize(
             header.length() + frame,
-            header.sizeHint().height() + self._dac_table.verticalHeader().length() + frame,
+            header.sizeHint().height()
+            + self._dac_table.verticalHeader().length()
+            + frame,
         )
         dac_results = QHBoxLayout()
         dac_results.addWidget(self._dac_table, alignment=Qt.AlignmentFlag.AlignTop)
@@ -511,7 +543,9 @@ class FunctionTestWindow(InstrumentPanelBase):
         chart.layout().setContentsMargins(0, 0, 0, 0)
         code_axis = QCategoryAxis()
         code_axis.setStartValue(-1)
-        code_axis.setLabelsPosition(QCategoryAxis.AxisLabelsPosition.AxisLabelsPositionOnValue)
+        code_axis.setLabelsPosition(
+            QCategoryAxis.AxisLabelsPosition.AxisLabelsPositionOnValue
+        )
         for code in _DAC_CODES:
             code_axis.append(code, int(code, 16))
         code_axis.setRange(-5, 260)
@@ -551,7 +585,9 @@ class FunctionTestWindow(InstrumentPanelBase):
         return display
 
     @staticmethod
-    def _make_register_table(parent: QWidget, *, expand_width: bool = False) -> QTableWidget:
+    def _make_register_table(
+        parent: QWidget, *, expand_width: bool = False
+    ) -> QTableWidget:
         table = QTableWidget(0, 3, parent)
         table.setHorizontalHeaderLabels(("Address", "Default", "Read"))
         header = table.horizontalHeader()
@@ -562,14 +598,18 @@ class FunctionTestWindow(InstrumentPanelBase):
         table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         table.ensurePolished()
         header.ensurePolished()
-        if any(header.sectionSizeHint(column) > 85 for column in range(table.columnCount())):
+        if any(
+            header.sectionSizeHint(column) > 85 for column in range(table.columnCount())
+        ):
             header.setStyleSheet("QHeaderView { font-size: 11px; }")
         for column in range(table.columnCount()):
             table.setColumnWidth(column, 85)
         frame = 2 * table.frameWidth()
         width = header.length() + table.verticalScrollBar().sizeHint().width() + frame
         table.setFixedHeight(
-            header.sizeHint().height() + 3 * table.verticalHeader().defaultSectionSize() + frame
+            header.sizeHint().height()
+            + 3 * table.verticalHeader().defaultSectionSize()
+            + frame
         )
         if expand_width:
             table.setMinimumWidth(width)
@@ -590,10 +630,14 @@ class FunctionTestWindow(InstrumentPanelBase):
         self.check_dac_button.setEnabled(False)
         self._standalone_status = QLabel("連線中…")
         self._standalone_status.setStyleSheet(_TRANSPARENT_LABEL)
-        self._standalone_status.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self._standalone_status.setAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        )
         self.statusBar().addWidget(self._standalone_status, 1)
         content_height = self.centralWidget().layout().minimumSize().height()
-        self.setFixedHeight(max(self.height(), content_height + self.statusBar().sizeHint().height()))
+        self.setFixedHeight(
+            max(self.height(), content_height + self.statusBar().sizeHint().height())
+        )
         self._standalone_timer.start(_STANDALONE_TIMEOUT_MS)
         Thread(target=self._configure_standalone, args=(client,), daemon=True).start()
 
@@ -653,7 +697,9 @@ class FunctionTestWindow(InstrumentPanelBase):
             f"DAQ：{device or '未選擇（自動偵測）'}　｜　"
             f"CLK_EXT：{frequency}（{result}）"
         )
-        self.setFixedWidth(max(self.width(), self._standalone_status.sizeHint().width() + 20))
+        self.setFixedWidth(
+            max(self.width(), self._standalone_status.sizeHint().width() + 20)
+        )
         self._standalone_status.setToolTip(error)
 
     def _exit_tester(self) -> None:
@@ -662,10 +708,13 @@ class FunctionTestWindow(InstrumentPanelBase):
         self.close()
 
     def closeEvent(self, event) -> None:
-        self._close_daq_session()
         if self._standalone_starting:
             self._cancel_standalone_startup()
-        elif self._standalone and self._tcp_client is not None and not self._standalone_cancelled.is_set():
+        elif (
+            self._standalone
+            and self._tcp_client is not None
+            and not self._standalone_cancelled.is_set()
+        ):
             self._tcp_client.disconnect_roic()
         super().closeEvent(event)
 
@@ -677,7 +726,10 @@ class FunctionTestWindow(InstrumentPanelBase):
         )
 
     def _begin_analog_check(self) -> bool:
-        if self._analog_reading or self._active_sequence not in (None, self.start_button):
+        if self._analog_reading or self._active_sequence not in (
+            None,
+            self.start_button,
+        ):
             return False
         self._analog_reading = True
         for button in (
@@ -717,28 +769,14 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._por_voltage_display.display("--")
         Thread(target=self._read_por_voltage, daemon=True).start()
 
-    def _read_daq_voltages(self, device: str | None) -> list[float]:
-        session = self._daq_session
-        if session is not None:
-            return session.read()
-        return read_roic_voltages(device)
-
-    def _close_daq_session(self) -> None:
-        session = self._daq_session
-        self._daq_session = None
-        if session is not None:
-            try:
-                session.close()
-            except Exception as exc:
-                logger.warning("Unable to close ROIC DAQ session: %s", exc)
-
     def _read_por_voltage(self) -> None:
         try:
             device = (
-                self._standalone_daq_device if self._standalone
+                self._standalone_daq_device
+                if self._standalone
                 else self._roic_settings.get_daq_device()
             )
-            readings = self._read_daq_voltages(device)
+            readings = read_roic_voltages(device)
             if len(readings) != 8:
                 raise RuntimeError("Expected eight voltage readings from NI DAQ.")
             voltage = readings[7]
@@ -788,14 +826,15 @@ class FunctionTestWindow(InstrumentPanelBase):
             if client is None or not client.is_connected:
                 raise ConnectionError("Server is not connected.")
             device = (
-                self._standalone_daq_device if self._standalone
+                self._standalone_daq_device
+                if self._standalone
                 else self._roic_settings.get_daq_device()
             )
             self._reply_buffer = b""
             for index, target in enumerate(_BGR_TARGETS):
                 client.send(f"PI5, SetBGR_{target}uA\n")
                 self._wait_for_bgr_ack(client)
-                values = self._read_daq_voltages(device)
+                values = read_roic_voltages(device)
                 if len(values) != 8:
                     raise RuntimeError("Expected eight voltage readings from NI DAQ.")
                 self._bgr_voltage_received.emit(index, values[index])
@@ -810,7 +849,8 @@ class FunctionTestWindow(InstrumentPanelBase):
             if client is None or not client.is_connected:
                 raise ConnectionError("Server is not connected.")
             device = (
-                self._standalone_daq_device if self._standalone
+                self._standalone_daq_device
+                if self._standalone
                 else self._roic_settings.get_daq_device()
             )
             self._reply_buffer = b""
@@ -829,7 +869,7 @@ class FunctionTestWindow(InstrumentPanelBase):
                 reg_31 = self._read_dig_register(client, "0x31")
                 client.send(f"PI5, SPI_WrtRegMap_Dig,0x31,0x{reg_31 | 0x01:02X}\n")
                 sleep(1)
-                readings = self._read_daq_voltages(device)
+                readings = read_roic_voltages(device)
                 if len(readings) != 8:
                     raise RuntimeError("Expected eight voltage readings from NI DAQ.")
                 voltages = readings[4:7]
@@ -847,13 +887,17 @@ class FunctionTestWindow(InstrumentPanelBase):
         while (remaining := deadline - monotonic()) > 0:
             while b"\n" in self._reply_buffer:
                 line, _, self._reply_buffer = self._reply_buffer.partition(b"\n")
-                parts = [part.strip() for part in line.decode(errors="replace").split(",")]
+                parts = [
+                    part.strip() for part in line.decode(errors="replace").split(",")
+                ]
                 if len(parts) == 3 and parts[0] == "Reg_Dig":
                     try:
                         reply_addr = int(parts[1], 16)
                         reply_val = int(parts[2], 16)
                     except ValueError as exc:
-                        raise ValueError(f"Unexpected register reply: {line!r}") from exc
+                        raise ValueError(
+                            f"Unexpected register reply: {line!r}"
+                        ) from exc
                     if reply_addr == expected_addr:
                         return reply_val
                 raise ValueError(f"Unexpected register reply: {line!r}")
@@ -944,7 +988,9 @@ class FunctionTestWindow(InstrumentPanelBase):
             and not self._standalone_cancelled.is_set()
         )
         clock_enabled = connected and bool(self._tcp_client.roic_clock_frequency)
-        self.enable_sync_button.setEnabled(clock_enabled and not self._sync_checks_enabled)
+        self.enable_sync_button.setEnabled(
+            clock_enabled and not self._sync_checks_enabled
+        )
         self.check_bgr_button.setEnabled(connected)
         self.check_dac_button.setEnabled(connected)
         self.check_por_button.setEnabled(True)
@@ -962,7 +1008,8 @@ class FunctionTestWindow(InstrumentPanelBase):
 
     def _selected_test_checks(self) -> tuple[str, ...]:
         return tuple(
-            step for label, steps in _TEST_OPTIONS
+            step
+            for label, steps in _TEST_OPTIONS
             if self._test_switches[label].isChecked()
             for step in steps
         )
@@ -1000,16 +1047,6 @@ class FunctionTestWindow(InstrumentPanelBase):
             self._dac_measurements = None
         if "POR" in checks:
             self._por_voltage = None
-        if self._automated_measurement and any(
-            check in checks for check in ("BGR_Current", "DAC", "POR")
-        ):
-            device = (
-                self._standalone_daq_device if self._standalone
-                else self._roic_settings.get_daq_device()
-            )
-            if self._daq_session is None or self._daq_session.device_name != device:
-                self._close_daq_session()
-                self._daq_session = RoicDaqSession(device)
         if any(check in checks for check in ("Write_FF", "Write_00")):
             self._write_read_status = {}
             self._write_read_rows = {}
@@ -1054,7 +1091,10 @@ class FunctionTestWindow(InstrumentPanelBase):
             self._finish_sequence(check, "")
 
     def _write_read_test(self, check: str) -> None:
-        if "Read_Digital" in self._current_checks and self._read_register_snapshot is None:
+        if (
+            "Read_Digital" in self._current_checks
+            and self._read_register_snapshot is None
+        ):
             self._read_register_snapshot = {
                 check: self._table_rows(table)
                 for check, table in self._register_tables.items()
@@ -1077,15 +1117,19 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._send_command("PI5, EN_OP\n")
 
     def _finish_sequence(self, check: str, error: str) -> None:
-        if self._active_sequence is not None:
-            self._close_daq_session()
         button = self._active_sequence
         self._active_sequence = None
         self._pending_checks.clear()
         if button is not None:
-            button.setToolTip(f"Stopped at {check}: {error}" if error else "Sequence complete.")
+            button.setToolTip(
+                f"Stopped at {check}: {error}" if error else "Sequence complete."
+            )
         self._update_command_buttons()
-        if button is self.start_button and not self._automated_measurement and not error:
+        if (
+            button is self.start_button
+            and not self._automated_measurement
+            and not error
+        ):
             try:
                 output_path = self._save_manual_test_result()
             except OSError as exc:
@@ -1095,14 +1139,18 @@ class FunctionTestWindow(InstrumentPanelBase):
         if self._automated_measurement:
             self._automated_measurement = False
             if error:
-                self.measurement_failed.emit(f"ROIC register read stopped at {check}: {error}")
+                self.measurement_failed.emit(
+                    f"ROIC register read stopped at {check}: {error}"
+                )
             else:
                 self.measurement_finished.emit([], [])
 
     def _make_command_button(self, label: str, command: str) -> QPushButton:
         button = QPushButton(label)
         button.setFixedSize(130, 30)
-        button.setEnabled(self._tcp_client is not None and self._tcp_client.is_connected)
+        button.setEnabled(
+            self._tcp_client is not None and self._tcp_client.is_connected
+        )
         button.clicked.connect(lambda: self._send_command(command))
         self._command_buttons.append(button)
         return button
@@ -1112,7 +1160,11 @@ class FunctionTestWindow(InstrumentPanelBase):
             QMessageBox.warning(self, "TCP connection", "Server is not connected.")
             return
         check = command.partition(",")[2].strip()
-        if check in self._clock_rows or check in _REGISTER_READS or check in ("EN_OP", "Write_FF", "Write_00"):
+        if (
+            check in self._clock_rows
+            or check in _REGISTER_READS
+            or check in ("EN_OP", "Write_FF", "Write_00")
+        ):
             if check == "EN_OP":
                 self._sync_checks_enabled = False
             for button in self._command_buttons:
@@ -1128,7 +1180,9 @@ class FunctionTestWindow(InstrumentPanelBase):
                 self._register_has_failure = False
                 self._register_passed[check] = None
                 self._set_indicator(self._register_indicators[check][0], None)
-                self._register_indicators[check][1].setToolTip("Reading register map...")
+                self._register_indicators[check][1].setToolTip(
+                    "Reading register map..."
+                )
             elif check in self._clock_rows:
                 _, lamp, label = self._clock_rows[check]
                 self._set_indicator(lamp, None)
@@ -1160,13 +1214,29 @@ class FunctionTestWindow(InstrumentPanelBase):
                             return
                         reply = _WRITE_REPLY.fullmatch(reply_line)
                         if reply is not None and reply[1].decode("ascii") == check:
-                            write_summary = (reply[2].decode("ascii"), reply[3].decode("ascii"))
+                            write_summary = (
+                                reply[2].decode("ascii"),
+                                reply[3].decode("ascii"),
+                            )
                             continue
-                        fields = [part.strip() for part in reply_line.decode("ascii", errors="replace").split(",")]
-                        if (len(fields) == 5 and fields[0] in ("Reg_Dig", "Reg_Ana")
-                                and fields[4].casefold() in ("ok", "fail")):
+                        fields = [
+                            part.strip()
+                            for part in reply_line.decode(
+                                "ascii", errors="replace"
+                            ).split(",")
+                        ]
+                        if (
+                            len(fields) == 5
+                            and fields[0] in ("Reg_Dig", "Reg_Ana")
+                            and fields[4].casefold() in ("ok", "fail")
+                        ):
                             self._write_read_row_received.emit(
-                                check, fields[0], fields[1], fields[2], fields[3], fields[4].casefold() == "fail"
+                                check,
+                                fields[0],
+                                fields[1],
+                                fields[2],
+                                fields[3],
+                                fields[4].casefold() == "fail",
                             )
                             deadline = monotonic() + 5
                         continue
@@ -1176,27 +1246,48 @@ class FunctionTestWindow(InstrumentPanelBase):
                             self._read_finished.emit(check, "", "", "")
                             return
                         if reply.startswith(b"EN_OP,ERR,"):
-                            reason = reply[len(b"EN_OP,ERR,"):].decode("utf-8", errors="replace")
-                            self._read_finished.emit(check, "", "", reason or "Unknown error")
+                            reason = reply[len(b"EN_OP,ERR,") :].decode(
+                                "utf-8", errors="replace"
+                            )
+                            self._read_finished.emit(
+                                check, "", "", reason or "Unknown error"
+                            )
                             return
                         continue
                     if register_prefixes is not None:
                         if line.strip() == b"Reg_Tx_OK":
                             self._read_finished.emit(check, "", "", "")
                             return
-                        fields = [field.strip() for field in line.decode("ascii", errors="replace").split(",")]
+                        fields = [
+                            field.strip()
+                            for field in line.decode("ascii", errors="replace").split(
+                                ","
+                            )
+                        ]
                         if len(fields) == 5 and fields[0] in register_prefixes:
                             _, address, default, actual, status = fields
                             if status.casefold() in ("ok", "fail"):
-                                self._register_received.emit(check, address, default, actual, status.casefold() == "fail")
+                                self._register_received.emit(
+                                    check,
+                                    address,
+                                    default,
+                                    actual,
+                                    status.casefold() == "fail",
+                                )
                                 deadline = monotonic() + 5
                         continue
                     reply = _CLOCK_REPLY.fullmatch(line.strip())
                     expected_unit = _CLOCK_UNITS[check].encode("ascii")
-                    if (reply is not None and reply[1].decode("ascii") == check
-                            and reply[4] == expected_unit):
+                    if (
+                        reply is not None
+                        and reply[1].decode("ascii") == check
+                        and reply[4] == expected_unit
+                    ):
                         self._read_finished.emit(
-                            check, reply[2].decode("ascii"), reply[3].decode("ascii"), ""
+                            check,
+                            reply[2].decode("ascii"),
+                            reply[3].decode("ascii"),
+                            "",
                         )
                         return
                 chunk = client.recv(timeout=max(0.0, deadline - monotonic()))
@@ -1231,7 +1322,13 @@ class FunctionTestWindow(InstrumentPanelBase):
 
     @Slot(str, str, str, str, str, bool)
     def _append_write_read_row(
-        self, command: str, prefix: str, address: str, default: str, actual: str, failed: bool
+        self,
+        command: str,
+        prefix: str,
+        address: str,
+        default: str,
+        actual: str,
+        failed: bool,
     ) -> None:
         self._write_read_rows[command][prefix].append((address, default, actual))
         check = "Read_Digital" if prefix == "Reg_Dig" else "Read_Analog"
@@ -1246,7 +1343,9 @@ class FunctionTestWindow(InstrumentPanelBase):
             table.setItem(row, column, item)
 
     @Slot(str, str, str, str)
-    def _apply_read_result(self, check: str, status: str, frequency: str, error: str) -> None:
+    def _apply_read_result(
+        self, check: str, status: str, frequency: str, error: str
+    ) -> None:
         if check in self._clock_rows:
             display, lamp, status_label = self._clock_rows[check]
             if check == "PCLK_Check":
@@ -1267,10 +1366,12 @@ class FunctionTestWindow(InstrumentPanelBase):
         elif check in _REGISTER_READS:
             passed = not error and not self._register_has_failure
             self._register_passed[check] = passed
-            self._set_indicator(
-                self._register_indicators[check][0], passed
+            self._set_indicator(self._register_indicators[check][0], passed)
+            result = (
+                "Register check failed"
+                if self._register_has_failure
+                else "Register map complete"
             )
-            result = "Register check failed" if self._register_has_failure else "Register map complete"
             label = self._register_indicators[check][1]
             label.setText("PASS" if passed else "FAIL")
             label.setToolTip(error or result)
@@ -1309,7 +1410,11 @@ class FunctionTestWindow(InstrumentPanelBase):
         automated: bool = False,
     ) -> bool:
         del die_x, die_y
-        if not automated or self._active_sequence is not None or self._automated_measurement:
+        if (
+            not automated
+            or self._active_sequence is not None
+            or self._automated_measurement
+        ):
             return False
         if not self.start_button.isEnabled():
             return False
@@ -1348,7 +1453,9 @@ class FunctionTestWindow(InstrumentPanelBase):
     def register_measurement_passed(self) -> bool:
         return all(passed is not False for passed in self._register_passed.values())
 
-    def save_register_measurement(self, session_dir: Path, die_x: int, die_y: int) -> Path:
+    def save_register_measurement(
+        self, session_dir: Path, die_x: int, die_y: int
+    ) -> Path:
         """Save the selected ROIC results for one automated die."""
         params = get_save_params()
         parts = (
@@ -1375,25 +1482,38 @@ class FunctionTestWindow(InstrumentPanelBase):
         """Write the same selected-result layout for standalone and wafer runs."""
         with output_path.open(mode, newline="", encoding="utf-8-sig") as handle:
             writer = csv.writer(handle)
-            if "PCLK_Check" in self._current_checks and self._pclk_frequency_mhz is not None:
+            if (
+                "PCLK_Check" in self._current_checks
+                and self._pclk_frequency_mhz is not None
+            ):
                 writer.writerow([f"PCLK= {float(self._pclk_frequency_mhz):.3f} MHz"])
             if "Read_Digital" in self._current_checks:
-                for check, title in (("Read_Digital", "Digital Register"),
-                                     ("Read_Analog", "Analog Register")):
-                    rows = (self._read_register_snapshot[check]
-                            if self._read_register_snapshot is not None
-                            else self._table_rows(self._register_tables[check]))
+                for check, title in (
+                    ("Read_Digital", "Digital Register"),
+                    ("Read_Analog", "Analog Register"),
+                ):
+                    rows = (
+                        self._read_register_snapshot[check]
+                        if self._read_register_snapshot is not None
+                        else self._table_rows(self._register_tables[check])
+                    )
                     self._write_register_csv_section(writer, title, rows)
             for command, suffix in (("Write_FF", "0xFF"), ("Write_00", "0x00")):
                 if command in self._current_checks:
                     command_rows = self._write_read_rows.get(command, {})
-                    for index, (title, prefix) in enumerate((
-                        (f"Digital Register W/R {suffix}", "Reg_Dig"),
-                        (f"Analog Register W/R {suffix}", "Reg_Ana"),
-                    )):
-                        self._write_register_csv_section(writer, title, command_rows.get(prefix, []))
+                    for index, (title, prefix) in enumerate(
+                        (
+                            (f"Digital Register W/R {suffix}", "Reg_Dig"),
+                            (f"Analog Register W/R {suffix}", "Reg_Ana"),
+                        )
+                    ):
+                        self._write_register_csv_section(
+                            writer, title, command_rows.get(prefix, [])
+                        )
                         if command in self._write_read_status:
-                            writer.writerow(["Result", "", self._write_read_status[command][index]])
+                            writer.writerow(
+                                ["Result", "", self._write_read_status[command][index]]
+                            )
             if "V_SYNC_Check" in self._current_checks:
                 writer.writerow(["Signal", "Frequency (Hz)"])
                 for check in ("V_SYNC_Check", "H_SYNC_Check"):
@@ -1403,34 +1523,49 @@ class FunctionTestWindow(InstrumentPanelBase):
                 writer.writerow(["Target (uA)", "Voltage (V)", "Current (uA)"])
                 resistance = self._bgr_resistance_combo.currentData()
                 for target, voltage in zip(_BGR_TARGETS, self._bgr_voltages):
-                    current = voltage * 1_000_000 / resistance if voltage is not None and resistance else None
-                    writer.writerow([
-                        target,
-                        f"{voltage:.3f}" if voltage is not None else "",
-                        f"{current:.3f}" if current is not None else "",
-                    ])
+                    current = (
+                        voltage * 1_000_000 / resistance
+                        if voltage is not None and resistance
+                        else None
+                    )
+                    writer.writerow(
+                        [
+                            target,
+                            f"{voltage:.3f}" if voltage is not None else "",
+                            f"{current:.3f}" if current is not None else "",
+                        ]
+                    )
             if "DAC" in self._current_checks:
                 writer.writerow(["DAC"])
                 writer.writerow(["Channel", *(f"{code} (V)" for code in _DAC_CODES)])
                 measurements = self._dac_measurements or [[] for _ in _DAC_CODES]
                 for index, channel in enumerate(("VL", "VH", "VREF")):
-                    writer.writerow([
-                        channel,
-                        *(f"{values[index]:.3f}" if len(values) > index else ""
-                          for values in measurements),
-                    ])
+                    writer.writerow(
+                        [
+                            channel,
+                            *(
+                                f"{values[index]:.3f}" if len(values) > index else ""
+                                for values in measurements
+                            ),
+                        ]
+                    )
             if "POR" in self._current_checks and self._por_voltage is not None:
                 writer.writerow([f"POR = {self._por_voltage:.2f} V"])
 
     @staticmethod
     def _table_rows(table: QTableWidget) -> list[tuple[str, str, str]]:
-        return [tuple(
-            table.item(row, column).text() if table.item(row, column) else ""
-            for column in range(3)
-        ) for row in range(table.rowCount())]
+        return [
+            tuple(
+                table.item(row, column).text() if table.item(row, column) else ""
+                for column in range(3)
+            )
+            for row in range(table.rowCount())
+        ]
 
     @staticmethod
-    def _write_register_csv_section(writer, title: str, rows: list[tuple[str, str, str]]) -> None:
+    def _write_register_csv_section(
+        writer, title: str, rows: list[tuple[str, str, str]]
+    ) -> None:
         writer.writerow([title])
         writer.writerow(["Address", "Default", "Read"])
         writer.writerows(rows)
