@@ -115,7 +115,13 @@ def read_roic_voltages(device_name: str | None = None) -> list[float]:
     if device_name is None and len(devices) > 1:
         raise RuntimeError(f"Multiple NI DAQ devices have ai0 through ai6: {', '.join(devices)}")
     with nidaqmx.Task() as task:
-        task.ai_channels.add_ai_voltage_chan(f"{device_name or devices[0]}/ai0:6")
+        device = device_name or devices[0]
+        task.ai_channels.add_ai_voltage_chan(
+            f"{device}/ai0:3", min_val=-1.0, max_val=1.0
+        )
+        task.ai_channels.add_ai_voltage_chan(
+            f"{device}/ai4:6", min_val=-10.0, max_val=10.0
+        )
         task.timing.cfg_samp_clk_timing(
             rate=ROIC_SAMPLE_RATE_HZ,
             samps_per_chan=ROIC_SAMPLES_PER_CHANNEL,
