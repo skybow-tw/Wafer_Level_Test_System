@@ -89,6 +89,7 @@ class FunctionTestWindow(InstrumentPanelBase):
     _por_finished = Signal(object, str)
     _standalone_finished = Signal(str, str, str, str)
     _psu_op_finished = Signal(str, bool, str)
+    _psu_metrics_finished = Signal(object, str)
 
     def __init__(
         self,
@@ -110,6 +111,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._standalone_daq_device: str | None = None
         self._standalone_finished.connect(self._apply_standalone_result)
         self._psu_op_finished.connect(self._on_psu_op_done)
+        self._psu_metrics_finished.connect(self._on_psu_metrics_done)
         self._psu_busy = False
         self._psu_output_on = False
         self._por_voltage: float | None = None
@@ -178,6 +180,17 @@ class FunctionTestWindow(InstrumentPanelBase):
         power_output_row.addWidget(self.power_output_lamp)
         power_output_row.addStretch()
         sidebar.addLayout(power_output_row)
+        self.power_update_button = QPushButton("Update")
+        self.power_update_button.setFixedSize(130, 30)
+        self.power_update_button.setEnabled(False)
+        self.power_update_button.clicked.connect(self._on_power_update_clicked)
+        sidebar.addWidget(self.power_update_button)
+        self._psu_ch_labels: list[QLabel] = []
+        for channel in (1, 2):
+            lbl = QLabel(f"Ch{channel}: --.-- V / --.--- A")
+            lbl.setStyleSheet(_TRANSPARENT_LABEL)
+            self._psu_ch_labels.append(lbl)
+            sidebar.addWidget(lbl)
         test_selection_group = QGroupBox("Test Item")
         test_selection_layout = QVBoxLayout(test_selection_group)
         test_selection_layout.setSpacing(8)
@@ -504,9 +517,55 @@ class FunctionTestWindow(InstrumentPanelBase):
         if not resource:
             self._set_psu_lamp(False)
             self.power_output_button.setEnabled(False)
+            self.power_update_button.setEnabled(False)
             self.power_output_button.setToolTip("No E3648A power supply selected.")
             return
         self._run_psu_op("read", resource)
+
+    def _on_power_update_clicked(self) -> None:
+        resource = self._roic_settings.get_power_supply_resource()
+        if not resource or self._psu_busy:
+            return
+        self._psu_busy = True
+        self.power_output_button.setEnabled(False)
+        self.power_update_button.setEnabled(False)
+
+        def worker() -> None:
+            psu = E3648A(resource)
+            try:
+                psu.open()
+                metrics = (
+                    (psu.get_voltage_setpoint(1), psu.measure_current(1)),
+                    (psu.get_voltage_setpoint(2), psu.measure_current(2)),
+                    psu.is_output_enabled(),
+                )
+            except Exception as exc:
+                self._psu_metrics_finished.emit(None, str(exc) or "error")
+            else:
+                self._psu_metrics_finished.emit(metrics, "")
+            finally:
+                try:
+                    psu.close()
+                except Exception:
+                    pass
+
+        Thread(target=worker, daemon=True).start()
+
+    @Slot(object, str)
+    def _on_psu_metrics_done(self, payload: object, error: str) -> None:
+        self._psu_busy = False
+        resource = self._roic_settings.get_power_supply_resource()
+        self.power_output_button.setEnabled(bool(resource))
+        self.power_update_button.setEnabled(bool(resource))
+        if error:
+            self.statusBar().showMessage(f"PSU error: {error}")
+            return
+        ch1, ch2, output_on = payload
+        self._set_psu_lamp(output_on)
+        for label, channel, (volts, amps) in zip(
+            self._psu_ch_labels, (1, 2), (ch1, ch2)
+        ):
+            label.setText(f"Ch{channel}: {volts:.2f} V / {amps:.3f} A")
 
     def _on_power_output_clicked(self) -> None:
         resource = self._roic_settings.get_power_supply_resource()
@@ -524,6 +583,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             return
         self._psu_busy = True
         self.power_output_button.setEnabled(False)
+        self.power_update_button.setEnabled(False)
 
         def worker() -> None:
             psu = E3648A(resource)
@@ -552,6 +612,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._psu_busy = False
         resource = self._roic_settings.get_power_supply_resource()
         self.power_output_button.setEnabled(bool(resource))
+        self.power_update_button.setEnabled(bool(resource))
         if error:
             self.power_output_button.setToolTip(f"PSU error: {error}")
             self.statusBar().showMessage(f"PSU error: {error}")
