@@ -1390,6 +1390,8 @@ class FunctionTestWindow(InstrumentPanelBase):
                         *(f"{values[index]:.3f}" if len(values) > index else ""
                           for values in measurements),
                     ])
+            if "POR" in self._current_checks and self._por_voltage is not None:
+                writer.writerow([f"POR = {self._por_voltage:.2f} V"])
 
     @staticmethod
     def _table_rows(table: QTableWidget) -> list[tuple[str, str, str]]:
