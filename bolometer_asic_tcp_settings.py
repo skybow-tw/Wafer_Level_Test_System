@@ -128,7 +128,32 @@ class BolometerAsicTcpSettingsStore:
     def save_test_items(self, selected: list[str]) -> None:
         self._save_settings(test_items=selected)
 
-    def _save_settings(self, **updates: str | int | list[str]) -> None:
+    def get_daq_channel_settings(self) -> dict[str, object]:
+        raw = self._read_settings().get("daq_channels")
+        defaults: dict[str, object] = {
+            "bgr_channels": ["ai0", "ai1", "ai2", "ai3"],
+            "bgr_range_v": 1.0,
+            "dac_channels": ["ai4", "ai5", "ai6"],
+            "dac_range_v": 10.0,
+            "por_channel": "ai7",
+            "por_range_v": 10.0,
+        }
+        if not isinstance(raw, dict):
+            return defaults
+        for key, default in defaults.items():
+            val = raw.get(key)
+            if isinstance(default, list) and isinstance(val, list) and len(val) == len(default) and all(isinstance(x, str) and x.strip() for x in val):
+                defaults[key] = [x.strip() for x in val]
+            elif isinstance(default, str) and isinstance(val, str) and val.strip():
+                defaults[key] = val.strip()
+            elif isinstance(default, float) and isinstance(val, (int, float)) and not isinstance(val, bool) and val in (0.1, 1.0, 10.0, 15.0):
+                defaults[key] = float(val)
+        return defaults
+
+    def save_daq_channel_settings(self, config: dict[str, object]) -> None:
+        self._save_settings(daq_channels=config)
+
+    def _save_settings(self, **updates: str | int | list[str] | dict[str, object]) -> None:
         settings = self._read_settings()
         settings.update(updates)
         self._path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")

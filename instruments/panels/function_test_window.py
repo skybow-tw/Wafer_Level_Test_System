@@ -37,6 +37,10 @@ from datalog import sanitize_path_component
 from instruments.bmt_tcp import BmtTcpClient
 from instruments.e3648a import E3648A
 from instruments.panels.base import InstrumentPanelBase
+from instruments.panels.roic_settings_dialogs import (
+    RoicDaqSettingsDialog,
+    RoicPowerSettingsDialog,
+)
 from instruments.roic_daq import read_roic_voltages
 from save_params import get_save_params
 
@@ -138,6 +142,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._dac_row_received.connect(self._apply_dac_row)
         self._dac_finished.connect(self._apply_dac_result)
         self._por_finished.connect(self._apply_por_result)
+        self._init_settings_menu()
         root = QWidget(self)
         layout = QHBoxLayout(root)
         layout.setContentsMargins(16, 16, 16, 16)
@@ -467,6 +472,25 @@ class FunctionTestWindow(InstrumentPanelBase):
         )
         self._update_command_buttons()
         self._refresh_power_output_state()
+
+    def _init_settings_menu(self) -> None:
+        settings_menu = self.menuBar().addMenu("Settings")
+        daq_action = settings_menu.addAction("DAQ(PXIe-4309)")
+        daq_action.triggered.connect(self._open_daq_settings)
+        power_action = settings_menu.addAction("Power(E3648A)")
+        power_action.triggered.connect(self._open_power_settings)
+
+    def _open_daq_settings(self) -> None:
+        dialog = RoicDaqSettingsDialog(self._roic_settings, parent=self)
+        dialog.exec()
+
+    def _open_power_settings(self) -> None:
+        dialog = RoicPowerSettingsDialog(
+            self._roic_settings,
+            on_output_changed=self._set_psu_lamp,
+            parent=self,
+        )
+        dialog.exec()
 
     def _set_psu_lamp(self, on: bool) -> None:
         self._psu_output_on = on
