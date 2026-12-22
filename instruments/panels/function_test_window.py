@@ -62,6 +62,7 @@ _TEST_OPTIONS = (
     ("SYNC", ("Enable_Operation", "V_SYNC_Check", "H_SYNC_Check")),
     ("BGR_Current", ("BGR_Current",)),
     ("DAC", ("DAC",)),
+    ("POR", ("POR",)),
 )
 _TEST_ITEM_CAPTIONS = {
     "Reg. Read": "Read Register",
@@ -103,6 +104,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._psu_op_finished.connect(self._on_psu_op_done)
         self._psu_busy = False
         self._psu_output_on = False
+        self._por_voltage: float | None = None
         self._reply_buffer = b""
         self._clock_rows: dict[str, tuple[QLCDNumber, QLabel, QLabel]] = {}
         self._pending_checks: deque[str] = deque()
@@ -731,15 +733,22 @@ class FunctionTestWindow(InstrumentPanelBase):
     @Slot(object, str)
     def _apply_por_result(self, voltage: object, error: str) -> None:
         self._analog_reading = False
-        self._update_command_buttons()
         if error:
             self._por_voltage_display.display("--")
-            QMessageBox.warning(self, "POR check failed", error)
-            return
-        if isinstance(voltage, (int, float)):
+        elif isinstance(voltage, (int, float)):
+            self._por_voltage = float(voltage)
             voltage_text = f"{voltage:05.2f}"
             self._por_voltage_display.setDigitCount(max(6, len(voltage_text)))
             self._por_voltage_display.display(voltage_text)
+        if self._active_sequence is not None:
+            if error:
+                self._finish_sequence("POR", error)
+            else:
+                self._advance_or_finish("POR")
+        else:
+            self._update_command_buttons()
+        if error:
+            QMessageBox.warning(self, "POR check failed", error)
 
     def _update_bgr_current(self, index: int) -> None:
         voltage = self._bgr_voltages[index]
@@ -972,6 +981,8 @@ class FunctionTestWindow(InstrumentPanelBase):
             self._bgr_voltages = [None] * 4
         if "DAC" in checks:
             self._dac_measurements = None
+        if "POR" in checks:
+            self._por_voltage = None
         if any(check in checks for check in ("Write_FF", "Write_00")):
             self._write_read_status = {}
             self._write_read_rows = {}
@@ -997,6 +1008,9 @@ class FunctionTestWindow(InstrumentPanelBase):
                 return
             elif check == "DAC":
                 self._check_dac()
+                return
+            elif check == "POR":
+                self._check_por()
                 return
             elif check == "Enable_Operation":
                 self._enable_operation()
