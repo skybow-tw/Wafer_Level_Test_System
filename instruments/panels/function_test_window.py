@@ -484,7 +484,12 @@ class FunctionTestWindow(InstrumentPanelBase):
         status_bar.ensurePolished()
         self.setFixedSize(
             max(850, layout.sizeHint().width()),
-            max(590, layout.sizeHint().height() + status_bar.sizeHint().height()),
+            max(
+                768,
+                layout.sizeHint().height()
+                + status_bar.sizeHint().height()
+                + self.menuBar().sizeHint().height(),
+            ),
         )
         self._update_command_buttons()
         self._refresh_power_output_state()
