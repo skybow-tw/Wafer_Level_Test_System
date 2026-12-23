@@ -453,7 +453,10 @@ class FunctionTestWindow(InstrumentPanelBase):
         )
         dac_results = QHBoxLayout()
         dac_results.addWidget(self._dac_table, alignment=Qt.AlignmentFlag.AlignTop)
-        dac_results.addWidget(self._make_dac_chart())
+        dac_results.addWidget(
+            self._make_dac_chart(self._dac_table.height()),
+            alignment=Qt.AlignmentFlag.AlignTop,
+        )
         dac_results.addStretch()
         analog_layout.addLayout(dac_results, 3, 0, 1, 3)
 
@@ -622,9 +625,10 @@ class FunctionTestWindow(InstrumentPanelBase):
             f"{resource} ({'ON' if output_on else 'OFF'})"
         )
 
-    def _make_dac_chart(self) -> QChartView:
+    def _make_dac_chart(self, height: int = 185) -> QChartView:
         chart = QChart()
-        chart.setMargins(QMargins(6, 2, 6, 4))
+        chart.setMargins(QMargins(4, 0, 4, 2))
+        chart.setBackgroundRoundness(0)
         chart.layout().setContentsMargins(0, 0, 0, 0)
         code_axis = QCategoryAxis()
         code_axis.setStartValue(-1)
@@ -657,7 +661,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         legend.setFont(font)
         view = QChartView(chart)
         view.setRenderHint(QPainter.RenderHint.Antialiasing)
-        view.setFixedSize(400, 200)
+        view.setFixedSize(400, height)
         return view
 
     @staticmethod
