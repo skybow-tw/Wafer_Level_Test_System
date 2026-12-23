@@ -53,7 +53,7 @@ _WRITE_REPLY = re.compile(
 )
 _TRANSPARENT_LABEL = "background-color: transparent;"
 _BGR_TARGETS = ("0.5", "1", "2", "4")
-_DAC_CODES = ("0x00", "0x40", "0x80", "0xBF", "0xFF")
+_DAC_CODES = ("0x00", "0x09", "0x12", "0x1B", "0x24", "0x2D", "0x36", "0x3F")
 _STANDALONE_TIMEOUT_MS = 11_000
 logger = logging.getLogger(__name__)
 _REGISTER_READS = {
@@ -633,7 +633,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         )
         for code in _DAC_CODES:
             code_axis.append(code, int(code, 16))
-        code_axis.setRange(-5, 260)
+        code_axis.setRange(-2, 65)
         self._dac_voltage_axis = QValueAxis()
         self._dac_voltage_axis.setTitleText("Voltage (V)")
         self._dac_voltage_axis.setRange(0, 1)
