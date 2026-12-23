@@ -53,7 +53,7 @@ _WRITE_REPLY = re.compile(
 )
 _TRANSPARENT_LABEL = "background-color: transparent;"
 _BGR_TARGETS = ("0.5", "1", "2", "4")
-_DAC_CODES = ("0x00", "0x09", "0x12", "0x1B", "0x24", "0x2D", "0x36", "0x3F")
+_DAC_CODES = ("0x00", "0x15", "0x2A", "0x3F")
 _STANDALONE_TIMEOUT_MS = 11_000
 logger = logging.getLogger(__name__)
 _REGISTER_READS = {
