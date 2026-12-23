@@ -566,7 +566,9 @@ class FunctionTestWindow(InstrumentPanelBase):
         self.power_output_button.setEnabled(bool(resource))
         self.power_update_button.setEnabled(bool(resource))
         if error:
-            self.statusBar().showMessage(f"PSU error: {error}")
+            short = "PSU not found" if "VI_ERROR_" in error else "PSU error"
+            self.statusBar().showMessage(short)
+            self.statusBar().setToolTip(error)
             return
         ch1, ch2, output_on = payload
         self._set_psu_lamp(output_on)
@@ -622,8 +624,10 @@ class FunctionTestWindow(InstrumentPanelBase):
         self.power_output_button.setEnabled(bool(resource))
         self.power_update_button.setEnabled(bool(resource))
         if error:
-            self.power_output_button.setToolTip(f"PSU error: {error}")
-            self.statusBar().showMessage(f"PSU error: {error}")
+            short = "PSU not found" if "VI_ERROR_" in error else "PSU error"
+            self.power_output_button.setToolTip(f"{short}: {error}")
+            self.statusBar().showMessage(short)
+            self.statusBar().setToolTip(error)
             return
         self._set_psu_lamp(output_on)
         self.power_output_button.setToolTip(
