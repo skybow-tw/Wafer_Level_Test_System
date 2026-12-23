@@ -463,8 +463,8 @@ class FunctionTestWindow(InstrumentPanelBase):
         self.check_por_button = QPushButton("Check POR")
         self.check_por_button.setFixedSize(130, 30)
         self.check_por_button.clicked.connect(self._check_por)
+        analog_layout.addWidget(self.check_por_button, 4, 0, Qt.AlignmentFlag.AlignLeft)
         por_row = QHBoxLayout()
-        por_row.addWidget(self.check_por_button)
         por_label = QLabel("POR:")
         por_label.setStyleSheet(_TRANSPARENT_LABEL)
         por_row.addWidget(por_label)
@@ -474,7 +474,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         por_unit.setStyleSheet(_TRANSPARENT_LABEL)
         por_row.addWidget(por_unit)
         por_row.addStretch()
-        analog_layout.addLayout(por_row, 2, 1, 1, 2)
+        analog_layout.addLayout(por_row, 4, 1, 1, 2)
 
         sections.addWidget(analog, alignment=Qt.AlignmentFlag.AlignLeft)
         sections.addStretch()
