@@ -267,8 +267,11 @@ class RoicPowerSettingsDialog(QDialog):
         self._busy = False
         self._set_controls_enabled(bool(self._resource))
         if error:
-            self._status_label.setText(f"PSU error: {error}")
+            short = "PSU not found" if "VI_ERROR_" in error else "PSU error"
+            self._status_label.setText(short)
+            self._status_label.setToolTip(error)
             return
+        self._status_label.setToolTip("")
         ch1, ch2, output_on = payload
         for spin, value in zip(self._ch_spins, (ch1, ch2)):
             spin.setValue(value)
