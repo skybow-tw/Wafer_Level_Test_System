@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller spec: dist/WaferLevel.exe (full wafer-level GUI)."""
+"""PyInstaller spec: dist/WaferLevel/WaferLevel.exe (full wafer-level GUI, onedir)."""
 
 from pathlib import Path
 
@@ -74,21 +74,28 @@ pyz = PYZ(a.pure)
 exe = EXE(
     pyz,
     a.scripts,
-    a.binaries,
-    a.datas,
     [],
+    exclude_binaries=True,
     name="WaferLevel",
     icon=str(ROOT / "assets" / "tp80_white.ico"),
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
     upx=False,
-    upx_exclude=[],
-    runtime_tmpdir=None,
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+)
+
+coll = COLLECT(
+    exe,
+    a.binaries,
+    a.datas,
+    strip=False,
+    upx=False,
+    upx_exclude=[],
+    name="WaferLevel",
 )
