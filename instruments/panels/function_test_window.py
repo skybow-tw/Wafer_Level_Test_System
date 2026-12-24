@@ -966,18 +966,19 @@ class FunctionTestWindow(InstrumentPanelBase):
             self._reply_buffer = b""
             expected: dict[int, int] = {}
 
-            def write_dig(address: str, value: int) -> None:
+            def write_dig(address: str, value: int, *, track: bool = False) -> None:
                 client.send(f"PI5, SPI_WrtRegMap_Dig,{address},0x{value:02X}\n")
-                expected[int(address, 16)] = value
+                if track:
+                    expected[int(address, 16)] = value
 
             write_dig("0x3F", 0x01)
-            write_dig("0x12", 0xBF)
-            write_dig("0x02", 0x88)
+            write_dig("0x12", 0xBF, track=True)
+            write_dig("0x02", 0x88, track=True)
             reg_03 = self._read_dig_register(client, "0x03")
-            write_dig("0x03", (reg_03 & 0xF0) | 0x08)
-            write_dig("0x0E", 0x88)
+            write_dig("0x03", (reg_03 & 0xF0) | 0x08, track=True)
+            write_dig("0x0E", 0x88, track=True)
             reg_0f = self._read_dig_register(client, "0x0F")
-            write_dig("0x0F", reg_0f | 0x0F)
+            write_dig("0x0F", reg_0f | 0x0F, track=True)
             write_dig("0x3F", 0x00)
             reg_31 = self._read_dig_register(client, "0x31")
             write_dig("0x31", reg_31 & 0x3F)
@@ -1256,7 +1257,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             )
             self._check_value_status.setToolTip(error or "Run Check DAC first.")
             return
-        table = self._register_tables["Read_Digital"]
+        table = self._register_tables["Read_Analog"]
         actual: dict[int, int] = {}
         for row in range(table.rowCount()):
             addr_item = table.item(row, 0)
