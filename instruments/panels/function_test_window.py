@@ -122,6 +122,8 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._pclk_frequency_mhz: str | None = None
         self._sync_frequencies_hz: dict[str, str] = {}
         self._dac_measurements: list[list[float]] | None = None
+        self._expected_dac_dig_values: dict[int, int] = {}
+        self._checking_dac_values = False
         self._write_read_status: dict[str, tuple[str, str]] = {}
         self._write_read_rows: dict[str, dict[str, list[tuple[str, str, str]]]] = {}
         self._read_register_snapshot: dict[str, list[tuple[str, str, str]]] | None = (
@@ -416,9 +418,13 @@ class FunctionTestWindow(InstrumentPanelBase):
         self.check_dac_button.clicked.connect(self._check_dac)
         self.check_value_button = QPushButton("Check Value")
         self.check_value_button.setFixedSize(130, 30)
+        self.check_value_button.clicked.connect(self._check_value)
+        self._check_value_status = QLabel("")
+        self._check_value_status.setStyleSheet(_TRANSPARENT_LABEL)
         dac_button_row = QHBoxLayout()
         dac_button_row.addWidget(self.check_dac_button)
         dac_button_row.addWidget(self.check_value_button)
+        dac_button_row.addWidget(self._check_value_status)
         dac_button_row.addStretch()
         analog_layout.addLayout(dac_button_row, 2, 0, 1, 3)
         self._dac_table = QTableWidget(len(_DAC_CODES), 4, analog)
@@ -958,26 +964,31 @@ class FunctionTestWindow(InstrumentPanelBase):
                 else self._roic_settings.get_daq_device()
             )
             self._reply_buffer = b""
-            client.send("PI5, SPI_WrtRegMap_Dig,0x3F,0x01\n")
-            client.send("PI5, SPI_WrtRegMap_Dig,0x12,0xBF\n")
-            client.send("PI5, SPI_WrtRegMap_Dig,0x02,0x88\n")
+            expected: dict[int, int] = {}
+
+            def write_dig(address: str, value: int) -> None:
+                client.send(f"PI5, SPI_WrtRegMap_Dig,{address},0x{value:02X}\n")
+                expected[int(address, 16)] = value
+
+            write_dig("0x3F", 0x01)
+            write_dig("0x12", 0xBF)
+            write_dig("0x02", 0x88)
             reg_03 = self._read_dig_register(client, "0x03")
-            client.send(
-                f"PI5, SPI_WrtRegMap_Dig,0x03,0x{(reg_03 & 0xF0) | 0x08:02X}\n"
-            )
-            client.send("PI5, SPI_WrtRegMap_Dig,0x0E,0x88\n")
+            write_dig("0x03", (reg_03 & 0xF0) | 0x08)
+            write_dig("0x0E", 0x88)
             reg_0f = self._read_dig_register(client, "0x0F")
-            client.send(f"PI5, SPI_WrtRegMap_Dig,0x0F,0x{reg_0f | 0x0F:02X}\n")
-            client.send("PI5, SPI_WrtRegMap_Dig,0x3F,0x00\n")
+            write_dig("0x0F", reg_0f | 0x0F)
+            write_dig("0x3F", 0x00)
             reg_31 = self._read_dig_register(client, "0x31")
-            client.send(f"PI5, SPI_WrtRegMap_Dig,0x31,0x{reg_31 & 0x3F:02X}\n")
+            write_dig("0x31", reg_31 & 0x3F)
             addresses = ("0x2E", "0x2F", "0x30")
             measurements = []
             for index, code in enumerate(_DAC_CODES):
+                code_val = int(code, 16)
                 for address in addresses:
-                    client.send(f"PI5, SPI_WrtRegMap_Dig,{address},{code}\n")
+                    write_dig(address, code_val)
                 reg_31 = self._read_dig_register(client, "0x31")
-                client.send(f"PI5, SPI_WrtRegMap_Dig,0x31,0x{reg_31 | 0x01:02X}\n")
+                write_dig("0x31", reg_31 | 0x01)
                 sleep(1)
                 readings = read_roic_voltages(device)
                 if len(readings) != 8:
@@ -985,6 +996,7 @@ class FunctionTestWindow(InstrumentPanelBase):
                 voltages = readings[4:7]
                 measurements.append(voltages)
                 self._dac_row_received.emit(index, voltages)
+            self._expected_dac_dig_values = expected
         except Exception as exc:
             self._dac_finished.emit([], str(exc))
         else:
@@ -1228,7 +1240,58 @@ class FunctionTestWindow(InstrumentPanelBase):
         """Send EN_OP and wait for the server before enabling sync checks."""
         self._send_command("PI5, EN_OP\n")
 
+    def _check_value(self) -> None:
+        if not self.check_value_button.isEnabled() or self._active_sequence is not None:
+            return
+        self._check_value_status.setText("")
+        self._check_value_status.setToolTip("")
+        self._checking_dac_values = True
+        self._start_sequence(("Read_Digital", "Read_Analog"))
+
+    def _evaluate_dac_value_check(self, error: str) -> None:
+        if error or not self._expected_dac_dig_values:
+            self._check_value_status.setText("FAIL")
+            self._check_value_status.setStyleSheet(
+                "background-color: transparent; color: #C62828; font-weight: bold;"
+            )
+            self._check_value_status.setToolTip(error or "Run Check DAC first.")
+            return
+        table = self._register_tables["Read_Digital"]
+        actual: dict[int, int] = {}
+        for row in range(table.rowCount()):
+            addr_item = table.item(row, 0)
+            read_item = table.item(row, 2)
+            if addr_item is None or read_item is None:
+                continue
+            try:
+                actual[int(addr_item.text().strip(), 16)] = int(
+                    read_item.text().strip(), 16
+                )
+            except ValueError:
+                continue
+        mismatches = [
+            f"0x{addr:02X}: expected 0x{exp:02X}, got "
+            + (f"0x{actual[addr]:02X}" if addr in actual else "missing")
+            for addr, exp in sorted(self._expected_dac_dig_values.items())
+            if actual.get(addr) != exp
+        ]
+        if mismatches:
+            self._check_value_status.setText("FAIL")
+            self._check_value_status.setStyleSheet(
+                "background-color: transparent; color: #C62828; font-weight: bold;"
+            )
+            self._check_value_status.setToolTip("\n".join(mismatches))
+        else:
+            self._check_value_status.setText("PASS")
+            self._check_value_status.setStyleSheet(
+                "background-color: transparent; color: #2E7D32; font-weight: bold;"
+            )
+            self._check_value_status.setToolTip("All DAC register values match.")
+
     def _finish_sequence(self, check: str, error: str) -> None:
+        if self._checking_dac_values:
+            self._checking_dac_values = False
+            self._evaluate_dac_value_check(error)
         button = self._active_sequence
         self._active_sequence = None
         self._pending_checks.clear()
