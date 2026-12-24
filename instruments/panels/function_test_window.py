@@ -954,6 +954,11 @@ class FunctionTestWindow(InstrumentPanelBase):
             self._reply_buffer = b""
             client.send("PI5, SPI_WrtRegMap_Dig,0x3F,0x01\n")
             client.send("PI5, SPI_WrtRegMap_Dig,0x12,0xBF\n")
+            client.send("PI5, SPI_WrtRegMap_Dig,0x02,0x88\n")
+            reg_03 = self._read_dig_register(client, "0x03")
+            client.send(
+                f"PI5, SPI_WrtRegMap_Dig,0x03,0x{(reg_03 & 0xF0) | 0x08:02X}\n"
+            )
             client.send("PI5, SPI_WrtRegMap_Dig,0x0E,0x88\n")
             reg_0f = self._read_dig_register(client, "0x0F")
             client.send(f"PI5, SPI_WrtRegMap_Dig,0x0F,0x{reg_0f | 0x0F:02X}\n")
