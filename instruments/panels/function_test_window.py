@@ -123,6 +123,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._sync_frequencies_hz: dict[str, str] = {}
         self._dac_measurements: list[list[float]] | None = None
         self._expected_dac_dig_values: dict[int, int] = {}
+        self._expected_dac_dig_0x31: int | None = None
         self._checking_dac_values = False
         self._write_read_status: dict[str, tuple[str, str]] = {}
         self._write_read_rows: dict[str, dict[str, list[tuple[str, str, str]]]] = {}
@@ -981,7 +982,8 @@ class FunctionTestWindow(InstrumentPanelBase):
             write_dig("0x0F", reg_0f | 0x0F, track=True)
             write_dig("0x3F", 0x00)
             reg_31 = self._read_dig_register(client, "0x31")
-            write_dig("0x31", reg_31 & 0x3F)
+            expected_0x31 = reg_31 & 0x3F
+            write_dig("0x31", expected_0x31)
             addresses = ("0x2E", "0x2F", "0x30")
             measurements = []
             for index, code in enumerate(_DAC_CODES):
@@ -998,6 +1000,7 @@ class FunctionTestWindow(InstrumentPanelBase):
                 measurements.append(voltages)
                 self._dac_row_received.emit(index, voltages)
             self._expected_dac_dig_values = expected
+            self._expected_dac_dig_0x31 = expected_0x31
         except Exception as exc:
             self._dac_finished.emit([], str(exc))
         else:
@@ -1271,11 +1274,32 @@ class FunctionTestWindow(InstrumentPanelBase):
             except ValueError:
                 continue
         mismatches = [
-            f"0x{addr:02X}: expected 0x{exp:02X}, got "
+            f"Analog 0x{addr:02X}: expected 0x{exp:02X}, got "
             + (f"0x{actual[addr]:02X}" if addr in actual else "missing")
             for addr, exp in sorted(self._expected_dac_dig_values.items())
             if actual.get(addr) != exp
         ]
+        if self._expected_dac_dig_0x31 is not None:
+            dig_table = self._register_tables["Read_Digital"]
+            actual_dig: dict[int, int] = {}
+            for row in range(dig_table.rowCount()):
+                addr_item = dig_table.item(row, 0)
+                read_item = dig_table.item(row, 2)
+                if addr_item is None or read_item is None:
+                    continue
+                try:
+                    actual_dig[int(addr_item.text().strip(), 16)] = int(
+                        read_item.text().strip(), 16
+                    )
+                except ValueError:
+                    continue
+            if actual_dig.get(0x31) != self._expected_dac_dig_0x31:
+                got = (
+                    f"0x{actual_dig[0x31]:02X}" if 0x31 in actual_dig else "missing"
+                )
+                mismatches.append(
+                    f"Digital 0x31: expected 0x{self._expected_dac_dig_0x31:02X}, got {got}"
+                )
         if mismatches:
             self._check_value_status.setText("FAIL")
             self._check_value_status.setStyleSheet(
