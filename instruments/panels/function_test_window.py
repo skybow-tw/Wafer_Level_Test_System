@@ -1871,18 +1871,14 @@ class FunctionTestWindow(InstrumentPanelBase):
                     ])
             if "DAC" in self._current_checks:
                 writer.writerow(["DAC"])
-                writer.writerow(["Channel", *(f"{code} (V)" for code in _DAC_CODES)])
-                measurements = self._dac_measurements or [[] for _ in _DAC_CODES]
-                for index, channel in enumerate(("VL", "VH", "VREF")):
-                    writer.writerow(
-                        [
-                            channel,
-                            *(
-                                f"{values[index]:.3f}" if len(values) > index else ""
-                                for values in measurements
-                            ),
-                        ]
-                    )
+                writer.writerow(["Code", "VL (V)", "VH (V)", "VREF (V)"])
+                for row in range(self._dac_table.rowCount()):
+                    writer.writerow([
+                        self._dac_table.item(row, col).text()
+                        if self._dac_table.item(row, col)
+                        else ""
+                        for col in range(self._dac_table.columnCount())
+                    ])
             if "POR" in self._current_checks and self._por_voltage is not None:
                 writer.writerow([f"POR = {self._por_voltage:.2f} V"])
 
