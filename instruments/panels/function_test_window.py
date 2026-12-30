@@ -1861,21 +1861,14 @@ class FunctionTestWindow(InstrumentPanelBase):
                     writer.writerow([check, self._sync_frequencies_hz.get(check, "")])
             if "BGR_Current" in self._current_checks:
                 writer.writerow(["BGR_Current"])
-                writer.writerow(["Target (uA)", "Voltage (V)", "Current (uA)"])
-                resistance = self._bgr_resistance_combo.currentData()
-                for target, voltage in zip(_BGR_TARGETS, self._bgr_voltages):
-                    current = (
-                        voltage * 1_000_000 / resistance
-                        if voltage is not None and resistance
-                        else None
-                    )
-                    writer.writerow(
-                        [
-                            target,
-                            f"{voltage:.3f}" if voltage is not None else "",
-                            f"{current:.3f}" if current is not None else "",
-                        ]
-                    )
+                writer.writerow(["TRIM", "0.5uA", "1uA", "2uA", "4uA"])
+                for row in range(self._bgr_table.rowCount()):
+                    writer.writerow([
+                        self._bgr_table.item(row, col).text()
+                        if self._bgr_table.item(row, col)
+                        else ""
+                        for col in range(self._bgr_table.columnCount())
+                    ])
             if "DAC" in self._current_checks:
                 writer.writerow(["DAC"])
                 writer.writerow(["Channel", *(f"{code} (V)" for code in _DAC_CODES)])
