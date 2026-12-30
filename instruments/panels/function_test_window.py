@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -53,6 +54,7 @@ _WRITE_REPLY = re.compile(
 )
 _TRANSPARENT_LABEL = "background-color: transparent;"
 _BGR_TARGETS = ("0.5", "1", "2", "4")
+_BGR_TRIM_CODES = ("0x00", "0x40", "0x80", "0xBF", "0xFF")
 _DAC_CODES = ("0x00", "0x09", "0x12", "0x1B", "0x24", "0x2D", "0x36", "0x3F")
 _STANDALONE_TIMEOUT_MS = 11_000
 logger = logging.getLogger(__name__)
@@ -83,6 +85,7 @@ class FunctionTestWindow(InstrumentPanelBase):
     _register_received = Signal(str, str, str, str, bool)
     _write_read_row_received = Signal(str, str, str, str, str, bool)
     _bgr_voltage_received = Signal(int, float)
+    _bgr_row_received = Signal(int, object)
     _bgr_finished = Signal(str)
     _dac_row_received = Signal(int, object)
     _dac_finished = Signal(object, str)
@@ -143,7 +146,9 @@ class FunctionTestWindow(InstrumentPanelBase):
         self._automated_measurement = False
         self._analog_reading = False
         self._bgr_voltage_received.connect(self._apply_bgr_voltage)
+        self._bgr_row_received.connect(self._apply_bgr_row)
         self._bgr_finished.connect(self._apply_bgr_finished)
+        self._bgr_trim_measurements: list[list[float]] | None = None
         self._dac_row_received.connect(self._apply_dac_row)
         self._dac_finished.connect(self._apply_dac_result)
         self._por_finished.connect(self._apply_por_result)
@@ -337,7 +342,15 @@ class FunctionTestWindow(InstrumentPanelBase):
 
         analog = QGroupBox("Analog_Output Test")
         analog_layout = QGridLayout(analog)
-        analog_layout.setColumnStretch(2, 1)
+        analog_tabs = QTabWidget(analog)
+        bgr_tab = QWidget(analog_tabs)
+        bgr_tab_layout = QGridLayout(bgr_tab)
+        bgr_tab_layout.setColumnStretch(2, 1)
+        dac_tab = QWidget(analog_tabs)
+        dac_tab_layout = QGridLayout(dac_tab)
+        dac_tab_layout.setColumnStretch(2, 1)
+        analog_layout.addWidget(analog_tabs, 0, 0, 1, 3)
+
         self.check_bgr_button = QPushButton("Check BGR")
         self.check_bgr_button.setToolTip(
             "電流 (µA) = 量測電壓 (V) ÷ RL (Ω) × 1,000,000"
@@ -350,7 +363,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         resistance_label = QLabel("RL:")
         resistance_label.setStyleSheet(_TRANSPARENT_LABEL)
         resistance_row.addWidget(resistance_label)
-        self._bgr_resistance_combo = QComboBox(analog)
+        self._bgr_resistance_combo = QComboBox(bgr_tab)
         for label_text, ohms in (
             ("1k", 1000),
             ("4.7k", 4700),
@@ -378,7 +391,7 @@ class FunctionTestWindow(InstrumentPanelBase):
         resistance_row.addStretch()
         bgr_controls.addLayout(resistance_row)
         bgr_controls.addStretch()
-        analog_layout.addLayout(bgr_controls, 0, 0, 2, 1)
+        bgr_tab_layout.addLayout(bgr_controls, 0, 0, 2, 1)
         self._bgr_voltage_displays: list[QLCDNumber] = []
         self._bgr_current_displays: list[QLCDNumber] = []
         self._bgr_voltages: list[float | None] = [None] * 4
@@ -399,20 +412,66 @@ class FunctionTestWindow(InstrumentPanelBase):
             if column == 0:
                 label.setFixedWidth(bgr_label_width)
             bgr_row.addWidget(label)
-            voltage_display = self._make_analog_display(analog, "000.0")
+            voltage_display = self._make_analog_display(bgr_tab, "000.0")
             self._bgr_voltage_displays.append(voltage_display)
             bgr_row.addWidget(voltage_display)
             voltage_unit = QLabel("mV ->")
             voltage_unit.setStyleSheet(_TRANSPARENT_LABEL)
             bgr_row.addWidget(voltage_unit)
-            current_display = self._make_analog_display(analog, "00.00")
+            current_display = self._make_analog_display(bgr_tab, "00.00")
             self._bgr_current_displays.append(current_display)
             bgr_row.addWidget(current_display)
             current_unit = QLabel("uA")
             current_unit.setStyleSheet(_TRANSPARENT_LABEL)
             bgr_row.addWidget(current_unit)
             bgr_row.addStretch()
-            analog_layout.addLayout(bgr_row, row, column + 1)
+            bgr_tab_layout.addLayout(bgr_row, row, column + 1)
+
+        self._bgr_table = QTableWidget(len(_BGR_TRIM_CODES), 5, bgr_tab)
+        self._bgr_table.setAccessibleName("BGR trim current readings")
+        self._bgr_table.setHorizontalHeaderLabels(
+            ("TRIM", "0.5uA", "1uA", "2uA", "4uA")
+        )
+        self._bgr_table.verticalHeader().hide()
+        self._bgr_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self._bgr_table.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self._bgr_table.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        bgr_header = self._bgr_table.horizontalHeader()
+        bgr_header.setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
+        self._bgr_table.ensurePolished()
+        for column in range(self._bgr_table.columnCount()):
+            self._bgr_table.setColumnWidth(
+                column, max(62, bgr_header.sectionSizeHint(column))
+            )
+        for row, code in enumerate(_BGR_TRIM_CODES):
+            code_item = QTableWidgetItem(code)
+            code_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            self._bgr_table.setItem(row, 0, code_item)
+            for column in range(1, 5):
+                item = QTableWidgetItem("0.00")
+                item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                self._bgr_table.setItem(row, column, item)
+            self._bgr_table.setRowHeight(row, 22)
+        bgr_frame = 2 * self._bgr_table.frameWidth()
+        self._bgr_table.setFixedSize(
+            bgr_header.length() + bgr_frame,
+            bgr_header.sizeHint().height()
+            + self._bgr_table.verticalHeader().length()
+            + bgr_frame,
+        )
+        bgr_results = QHBoxLayout()
+        bgr_results.addWidget(self._bgr_table, alignment=Qt.AlignmentFlag.AlignTop)
+        bgr_results.addWidget(
+            self._make_bgr_chart(self._bgr_table.height()),
+            alignment=Qt.AlignmentFlag.AlignTop,
+        )
+        bgr_results.addStretch()
+        bgr_tab_layout.addLayout(bgr_results, 2, 0, 1, 3)
+        analog_tabs.addTab(bgr_tab, "BGR")
 
         self.check_dac_button = QPushButton("Check DAC")
         self.check_dac_button.setFixedSize(130, 30)
@@ -427,8 +486,8 @@ class FunctionTestWindow(InstrumentPanelBase):
         dac_button_row.addWidget(self.check_value_button)
         dac_button_row.addWidget(self._check_value_status)
         dac_button_row.addStretch()
-        analog_layout.addLayout(dac_button_row, 2, 0, 1, 3)
-        self._dac_table = QTableWidget(len(_DAC_CODES), 4, analog)
+        dac_tab_layout.addLayout(dac_button_row, 0, 0, 1, 3)
+        self._dac_table = QTableWidget(len(_DAC_CODES), 4, dac_tab)
         self._dac_table.setAccessibleName("DAC voltage readings")
         self._dac_table.setHorizontalHeaderLabels(
             ("Code", "VL (V)", "VH (V)", "VREF (V)")
@@ -471,23 +530,26 @@ class FunctionTestWindow(InstrumentPanelBase):
             alignment=Qt.AlignmentFlag.AlignTop,
         )
         dac_results.addStretch()
-        analog_layout.addLayout(dac_results, 3, 0, 1, 3)
+        dac_tab_layout.addLayout(dac_results, 1, 0, 1, 3)
 
         self.check_por_button = QPushButton("Check POR")
         self.check_por_button.setFixedSize(130, 30)
         self.check_por_button.clicked.connect(self._check_por)
-        analog_layout.addWidget(self.check_por_button, 4, 0, Qt.AlignmentFlag.AlignLeft)
+        dac_tab_layout.addWidget(
+            self.check_por_button, 2, 0, Qt.AlignmentFlag.AlignLeft
+        )
         por_row = QHBoxLayout()
         por_label = QLabel("POR:")
         por_label.setStyleSheet(_TRANSPARENT_LABEL)
         por_row.addWidget(por_label)
-        self._por_voltage_display = self._make_analog_display(analog, "00.00")
+        self._por_voltage_display = self._make_analog_display(dac_tab, "00.00")
         por_row.addWidget(self._por_voltage_display)
         por_unit = QLabel("V")
         por_unit.setStyleSheet(_TRANSPARENT_LABEL)
         por_row.addWidget(por_unit)
         por_row.addStretch()
-        analog_layout.addLayout(por_row, 4, 1, 1, 2)
+        dac_tab_layout.addLayout(por_row, 2, 1, 1, 2)
+        analog_tabs.addTab(dac_tab, "DAC / POR")
 
         sections.addWidget(analog, alignment=Qt.AlignmentFlag.AlignLeft)
         sections.addStretch()
@@ -646,6 +708,50 @@ class FunctionTestWindow(InstrumentPanelBase):
         self.power_output_button.setToolTip(
             f"{resource} ({'ON' if output_on else 'OFF'})"
         )
+
+    def _make_bgr_chart(self, height: int = 160) -> QChartView:
+        chart = QChart()
+        chart.setMargins(QMargins(4, 0, 4, 2))
+        chart.setBackgroundRoundness(0)
+        chart.layout().setContentsMargins(0, 0, 0, 0)
+        code_axis = QCategoryAxis()
+        code_axis.setStartValue(-1)
+        code_axis.setLabelsPosition(
+            QCategoryAxis.AxisLabelsPosition.AxisLabelsPositionOnValue
+        )
+        for code in _BGR_TRIM_CODES:
+            code_axis.append(code, int(code, 16))
+        code_axis.setRange(-5, 260)
+        self._bgr_current_axis = QValueAxis()
+        self._bgr_current_axis.setTitleText("Current (uA)")
+        self._bgr_current_axis.setRange(0, 5)
+        chart.addAxis(code_axis, Qt.AlignmentFlag.AlignBottom)
+        chart.addAxis(self._bgr_current_axis, Qt.AlignmentFlag.AlignLeft)
+        self._bgr_series = []
+        for target, color in (
+            ("0.5uA", "blue"),
+            ("1uA", "green"),
+            ("2uA", "orange"),
+            ("4uA", "red"),
+        ):
+            series = QLineSeries()
+            series.setName(target)
+            series.setPointsVisible(True)
+            chart.addSeries(series)
+            series.setColor(QColor(color))
+            series.attachAxis(code_axis)
+            series.attachAxis(self._bgr_current_axis)
+            self._bgr_series.append(series)
+        legend = chart.legend()
+        legend.setAlignment(Qt.AlignmentFlag.AlignTop)
+        legend.setContentsMargins(0, 0, 0, 0)
+        font = legend.font()
+        font.setPointSize(8)
+        legend.setFont(font)
+        view = QChartView(chart)
+        view.setRenderHint(QPainter.RenderHint.Antialiasing)
+        view.setFixedSize(400, height)
+        return view
 
     def _make_dac_chart(self, height: int = 185) -> QChartView:
         chart = QChart()
@@ -859,9 +965,39 @@ class FunctionTestWindow(InstrumentPanelBase):
         if not self._begin_analog_check():
             return
         self._bgr_voltages = [None] * 4
+        self._bgr_trim_measurements = None
+        for series in self._bgr_series:
+            series.clear()
+        self._bgr_current_axis.setRange(0, 5)
+        for row in range(self._bgr_table.rowCount()):
+            for column in range(1, 5):
+                self._bgr_table.item(row, column).setText("--")
         for display in (*self._bgr_current_displays, *self._bgr_voltage_displays):
             display.display("--")
         Thread(target=self._read_bgr_currents, daemon=True).start()
+
+    @Slot(int, object)
+    def _apply_bgr_row(self, row: int, voltages: list[float]) -> None:
+        resistance = self._bgr_resistance_combo.currentData()
+        code_value = int(_BGR_TRIM_CODES[row], 16)
+        currents = [
+            (v * 1_000_000 / resistance) if resistance else 0.0 for v in voltages
+        ]
+        for index, (voltage, current) in enumerate(zip(voltages, currents)):
+            self._bgr_voltages[index] = voltage
+            v_text = f"{voltage * 1000:05.1f}"
+            self._bgr_voltage_displays[index].setDigitCount(max(6, len(v_text)))
+            self._bgr_voltage_displays[index].display(v_text)
+            c_text = f"{current:05.2f}"
+            self._bgr_current_displays[index].setDigitCount(max(6, len(c_text)))
+            self._bgr_current_displays[index].display(c_text)
+            self._bgr_table.item(row, index + 1).setText(f"{current:.2f}")
+            self._bgr_series[index].append(code_value, current)
+        max_current = max(
+            (point.y() for series in self._bgr_series for point in series.points()),
+            default=0.0,
+        )
+        self._bgr_current_axis.setRange(0, max(1.0, max_current * 1.15))
 
     def _check_dac(self) -> None:
         if not self._begin_analog_check():
@@ -942,13 +1078,22 @@ class FunctionTestWindow(InstrumentPanelBase):
                 else self._roic_settings.get_daq_device()
             )
             self._reply_buffer = b""
-            for index, target in enumerate(_BGR_TARGETS):
-                client.send(f"PI5, SetBGR_{target}uA\n")
-                self._wait_for_bgr_ack(client)
+            client.send("PI5, SPI_WrtRegMap_Dig,0x3F,0x01\n")
+            client.send("PI5, SPI_WrtRegMap_Dig,0x02,0x88\n")
+            reg_03 = self._read_dig_register(client, "0x03")
+            client.send(
+                f"PI5, SPI_WrtRegMap_Dig,0x03,0x{(reg_03 & 0xF0) | 0x08:02X}\n"
+            )
+            measurements = []
+            for index, code in enumerate(_BGR_TRIM_CODES):
+                client.send(f"PI5, SPI_WrtRegMap_Dig,0x12,{code}\n")
                 values = read_roic_voltages(device)
                 if len(values) != 8:
                     raise RuntimeError("Expected eight voltage readings from NI DAQ.")
-                self._bgr_voltage_received.emit(index, values[index])
+                voltages = values[:4]
+                measurements.append(voltages)
+                self._bgr_row_received.emit(index, voltages)
+            self._bgr_trim_measurements = measurements
         except Exception as exc:
             self._bgr_finished.emit(str(exc))
         else:
@@ -973,10 +1118,6 @@ class FunctionTestWindow(InstrumentPanelBase):
                     expected[int(address, 16)] = value
 
             write_dig("0x3F", 0x01)
-            write_dig("0x12", 0xBF, track=True)
-            write_dig("0x02", 0x88, track=True)
-            reg_03 = self._read_dig_register(client, "0x03")
-            write_dig("0x03", (reg_03 & 0xF0) | 0x08, track=True)
             write_dig("0x0E", 0x88, track=True)
             reg_0f = self._read_dig_register(client, "0x0F")
             write_dig("0x0F", reg_0f | 0x0F, track=True)
