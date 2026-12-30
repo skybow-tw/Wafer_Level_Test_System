@@ -357,8 +357,8 @@ class FunctionTestWindow(InstrumentPanelBase):
         )
         self.check_bgr_button.setFixedSize(130, 30)
         self.check_bgr_button.clicked.connect(self._check_bgr_current)
-        bgr_controls = QVBoxLayout()
-        bgr_controls.addWidget(self.check_bgr_button)
+        bgr_header_row = QHBoxLayout()
+        bgr_header_row.addWidget(self.check_bgr_button)
         resistance_row = QHBoxLayout()
         resistance_label = QLabel("RL:")
         resistance_label.setStyleSheet(_TRANSPARENT_LABEL)
@@ -389,9 +389,9 @@ class FunctionTestWindow(InstrumentPanelBase):
         resistance_unit.setStyleSheet(_TRANSPARENT_LABEL)
         resistance_row.addWidget(resistance_unit)
         resistance_row.addStretch()
-        bgr_controls.addLayout(resistance_row)
-        bgr_controls.addStretch()
-        bgr_tab_layout.addLayout(bgr_controls, 0, 0, 2, 1)
+        bgr_header_row.addLayout(resistance_row)
+        bgr_header_row.addStretch()
+        bgr_tab_layout.addLayout(bgr_header_row, 0, 0, 1, 3)
         self._bgr_voltage_displays: list[QLCDNumber] = []
         self._bgr_current_displays: list[QLCDNumber] = []
         self._bgr_voltages: list[float | None] = [None] * 4
@@ -425,7 +425,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             current_unit.setStyleSheet(_TRANSPARENT_LABEL)
             bgr_row.addWidget(current_unit)
             bgr_row.addStretch()
-            bgr_tab_layout.addLayout(bgr_row, row, column + 1)
+            bgr_tab_layout.addLayout(bgr_row, row + 1, column)
 
         self._bgr_table = QTableWidget(len(_BGR_TRIM_CODES), 5, bgr_tab)
         self._bgr_table.setAccessibleName("BGR trim current readings")
@@ -470,7 +470,7 @@ class FunctionTestWindow(InstrumentPanelBase):
             alignment=Qt.AlignmentFlag.AlignTop,
         )
         bgr_results.addStretch()
-        bgr_tab_layout.addLayout(bgr_results, 2, 0, 1, 3)
+        bgr_tab_layout.addLayout(bgr_results, 3, 0, 1, 3)
         analog_tabs.addTab(bgr_tab, "BGR")
 
         self.check_dac_button = QPushButton("Check DAC")
