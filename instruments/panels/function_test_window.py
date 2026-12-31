@@ -1118,7 +1118,7 @@ class FunctionTestWindow(InstrumentPanelBase):
                     expected[int(address, 16)] = value
 
             write_dig("0x3F", 0x01)
-            write_dig("0x0E", 0x88, track=True)
+            write_dig("0x0E", 0xCC, track=True)
             reg_0f = self._read_dig_register(client, "0x0F")
             write_dig("0x0F", reg_0f | 0x0F, track=True)
             write_dig("0x3F", 0x00)
